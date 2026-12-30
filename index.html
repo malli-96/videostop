@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="referrer" content="strict-origin-when-cross-origin">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://www.youtube.com; frame-src https://www.youtube-nocookie.com https://www.youtube.com; connect-src https://api.anthropic.com https://openrouter.ai https://cs.wikipedia.org https://en.wikipedia.org; style-src 'self' https://fonts.googleapis.com 'unsafe-inline'; font-src https://fonts.gstatic.com; img-src 'self' data:">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://www.youtube.com; frame-src https://www.youtube-nocookie.com https://www.youtube.com; connect-src https://api.anthropic.com https://openrouter.ai https://cs.wikipedia.org https://en.wikipedia.org https://www.googleapis.com https://i.ytimg.com; style-src 'self' https://fonts.googleapis.com 'unsafe-inline'; font-src https://fonts.gstatic.com; img-src 'self' data:">
 <title>Videostop – poznáš film podle ukázky?</title>
 <meta name="description" content="Hra na hádání filmů podle krátkých ukázek. Česká i světová kinematografie.">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%23f2b632'/><path d='M12 9l11 7-11 7z' fill='%23161d2b'/></svg>">
@@ -19,6 +19,40 @@
   <p class="perex">Pustíme krátkou ukázku. Vy poznáte film.</p>
 
   <form id="nastaveni">
+    <fieldset class="volba">
+      <legend>Jak hru připravit?</legend>
+      <div class="dvojice popsana">
+        <label><input type="radio" name="rezim" value="archiv" checked><span>Vybrat z archivu<small>100 filmů s ověřenými ukázkami a odpověďmi. Hraje se hned.</small></span></label>
+        <label><input type="radio" name="rezim" value="generuj"><span>Vygenerovat nově<small>Film, ukázku i otázku připraví AI. Potřebuje vaše API klíče.</small></span></label>
+      </div>
+    </fieldset>
+
+    <details class="ai" id="ai" hidden>
+      <summary>Nastavení generování <span id="aiStav"></span></summary>
+      <label>Poskytovatel AI
+        <select id="aiPoskytovatel">
+          <option value="anthropic">Anthropic (Claude)</option>
+          <option value="openrouter">OpenRouter (modely různých firem)</option>
+        </select>
+      </label>
+      <label>Model
+        <input id="aiModel" list="aiModely" autocomplete="off" spellcheck="false">
+        <datalist id="aiModely"></datalist>
+      </label>
+      <p class="drobne">Model musí umět číst obrázky, kontroluje podle nich ukázky.</p>
+      <label>API klíč k AI
+        <input id="aiKlic" type="password" autocomplete="off" spellcheck="false">
+      </label>
+      <label>API klíč k YouTube
+        <input id="ytKlic" type="password" autocomplete="off" spellcheck="false">
+      </label>
+      <p class="drobne">Slouží k hledání ukázek. Vytvoříte ho zdarma v Google Cloud: zapněte <a href="https://console.cloud.google.com/apis/library/youtube.googleapis.com" target="_blank" rel="noopener">YouTube Data API v3</a> a v sekci Credentials založte API key. Základní limit je 100 hledání denně, na kolo padne jedno i víc. Bez tohoto klíče se ukázky vezmou z archivu a vygenerují se jen otázky.</p>
+      <label class="prepinac"><input type="checkbox" id="aiPamatovat"> Zapamatovat klíče v tomto prohlížeči</label>
+      <p class="drobne">Klíče se posílají jen službě, ke které patří. Bez zapamatování zmizí po zavření karty.</p>
+      <button type="button" class="vedlejsi" id="aiTest">Vyzkoušet připojení</button>
+      <p id="aiVysledek" role="status"></p>
+    </details>
+
     <fieldset class="volba">
       <legend>Odkud budou filmy?</legend>
       <div class="dvojice">
@@ -36,28 +70,10 @@
     <button class="hlavni" type="submit">Spustit první ukázku</button>
   </form>
 
-  <details class="ai" id="ai">
-    <summary>Doplňující otázky od AI <span id="aiStav">vypnuto</span></summary>
-    <p>Hra funguje i bez AI, s předem ověřenými otázkami. S vlastním API klíčem může otázky k filmům vymýšlet model podle článku na Wikipedii. Když otázka neprojde kontrolou proti článku, použije se ověřená.</p>
-    <label class="prepinac"><input type="checkbox" id="aiZap"> Používat otázky od AI</label>
-    <label>Poskytovatel
-      <select id="aiPoskytovatel">
-        <option value="anthropic">Anthropic (Claude)</option>
-        <option value="openrouter">OpenRouter (modely různých firem)</option>
-      </select>
-    </label>
-    <label>Model
-      <input id="aiModel" list="aiModely" autocomplete="off" spellcheck="false">
-      <datalist id="aiModely"></datalist>
-    </label>
-    <label>API klíč
-      <input id="aiKlic" type="password" autocomplete="off" spellcheck="false">
-    </label>
-    <label class="prepinac"><input type="checkbox" id="aiPamatovat"> Zapamatovat klíč v tomto prohlížeči</label>
-    <p class="drobne">Klíč se posílá jen zvolenému poskytovateli. Bez zapamatování zmizí po zavření karty.</p>
-    <button type="button" class="vedlejsi" id="aiTest">Vyzkoušet připojení</button>
-    <p id="aiVysledek" role="status"></p>
-  </details>
+  <div class="premium">
+    <label class="prepinac"><input type="checkbox" id="premium"> Mám YouTube Premium (přehrávat pod mým účtem, bez reklam)</label>
+    <p class="drobne" id="premiumPopis" hidden>V tomto prohlížeči musíte být <a href="https://www.youtube.com/" target="_blank" rel="noopener">přihlášeni na YouTube</a> a mít povolené cookies třetích stran. Hra vaše přihlášení nevidí. Bez Premium se reklamy přihlášením nevypnou.</p>
+  </div>
 </main>
 
 <main id="hra" class="obrazovka hra" hidden>

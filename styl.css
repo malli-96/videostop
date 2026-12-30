@@ -57,7 +57,13 @@ input[type=range] { width: 100%; height: 2rem; margin: 0; accent-color: var(--zl
 .meze { display: flex; justify-content: space-between; color: var(--tlumena); font-size: .9rem; }
 #nastaveni .hlavni { width: 100%; font-size: 1.2rem; padding: 1.05rem; }
 
-.ai { margin-top: 2.5rem; border-top: 1px solid var(--linka); padding-top: 1rem; }
+.dvojice small { display: block; margin-top: .4rem; font-size: .92rem; font-weight: 400; line-height: 1.35; }
+.popsana span { align-items: start; align-content: start; height: 100%; }
+.uvod a { color: inherit; }
+.premium { margin-top: 2rem; }
+.premium .drobne { margin-top: .5rem; }
+
+.ai { margin: -.5rem 0 2rem; border-block: 1px solid var(--linka); padding-block: 1rem; }
 .ai summary { cursor: pointer; font-weight: 600; }
 .ai summary span { color: var(--tlumena); font-weight: 400; margin-left: .4rem; }
 .ai > p, .ai > label, .ai > button { margin-top: 1rem; }

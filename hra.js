@@ -1,5 +1,6 @@
 import { FILMY } from './filmy.js';
-import { MODELY, vymysliOtazku, vyzkousej } from './ai.js';
+import { MODELY, Chyba, vymysliOtazku, vyzkousej } from './ai.js';
+import { vyrobKolo, vyzkousejYoutube } from './generuj.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -28,7 +29,14 @@ function poradiFilmu(kat) {
   return [...nove, ...stare];
 }
 
+const klicGenerovanych = (kat) => `videostop-generovane-${kat}`;
+
 function zapisHrany(film) {
+  if (film.hotova) {
+    const nazvy = nacti(trvale, klicGenerovanych(film.kat)) || [];
+    uloz(trvale, klicGenerovanych(film.kat), [...nazvy, film.nazev].slice(-150));
+    return;
+  }
   const klic = `videostop-hrane-${film.kat}`;
   const hrane = (nacti(trvale, klic) || []).filter((id) => id !== film.id);
   uloz(trvale, klic, [...hrane, film.id]);
@@ -37,18 +45,39 @@ function zapisHrany(film) {
 /* ---------- Přehrávač ---------- */
 let prehravac;
 let pripraven;
+let adresaPrehravace;
+let rozhrani;
 let ukazka = null; // { film, konec(), chyba(), odPokusu, bezi }
 
+function nactiRozhrani() {
+  rozhrani ??= new Promise((hotovo, selhalo) => {
+    window.onYouTubeIframeAPIReady = hotovo;
+    const s = document.createElement('script');
+    s.src = 'https://www.youtube.com/iframe_api';
+    s.onerror = () => { s.remove(); selhalo(new Error('youtube')); };
+    document.head.append(s);
+  });
+  rozhrani.catch(() => { rozhrani = undefined; });
+  return rozhrani;
+}
+
+// Přihlášení (a tím Premium) platí jen na youtube.com, jinak se použije adresa bez sledovacích cookies.
 function pripravPrehravac() {
-  pripraven ??= new Promise((hotovo, selhalo) => {
-    const limit = setTimeout(() => selhalo(new Error('youtube')), 20000);
-    window.onYouTubeIframeAPIReady = () => {
-      prehravac = new YT.Player('prehravac', {
-        host: 'https://www.youtube-nocookie.com',
+  const adresa = $('premium').checked ? 'https://www.youtube.com' : 'https://www.youtube-nocookie.com';
+  if (pripraven && adresa === adresaPrehravace) return pripraven;
+  adresaPrehravace = adresa;
+  const pokus = new Promise((hotovo, selhalo) => {
+    setTimeout(() => selhalo(new Error('youtube')), 20000);
+    nactiRozhrani().then(() => {
+      prehravac?.destroy?.();
+      const misto = document.createElement('div');
+      misto.id = 'prehravac';
+      document.querySelector('.vyrez').replaceChildren(misto);
+      prehravac = new YT.Player(misto, {
+        host: adresa,
         playerVars: { controls: 0, disablekb: 1, fs: 0, rel: 0, iv_load_policy: 3, playsinline: 1, origin: location.origin },
         events: {
           onReady: () => {
-            clearTimeout(limit);
             const ramec = prehravac.getIframe();
             ramec.title = 'Filmová ukázka';
             ramec.tabIndex = -1;
@@ -57,14 +86,11 @@ function pripravPrehravac() {
           onError: () => ukazka?.chyba(),
         },
       });
-    };
-    const s = document.createElement('script');
-    s.src = 'https://www.youtube.com/iframe_api';
-    s.onerror = () => selhalo(new Error('youtube'));
-    document.head.append(s);
+    }).catch(selhalo);
   });
-  pripraven.catch(() => { pripraven = undefined; });
-  return pripraven;
+  pripraven = pokus;
+  pokus.catch(() => { if (pripraven === pokus) pripraven = undefined; });
+  return pokus;
 }
 
 setInterval(() => {
@@ -121,7 +147,8 @@ function opona(casti, reseni = false) {
   }));
 }
 
-function tlacitka(hlavni, { znovu = false } = {}) {
+function tlacitka(hlavni, { znovu = false, popisek = 'Přehrát znovu' } = {}) {
+  $('znovu').textContent = popisek;
   $('dal').textContent = hlavni || '';
   $('dal').hidden = !hlavni;
   $('dal').disabled = false;
@@ -131,9 +158,17 @@ function tlacitka(hlavni, { znovu = false } = {}) {
 
 const odkazWiki = (film) => `https://${film.wiki.slice(0, 2)}.wikipedia.org/wiki/${encodeURIComponent(film.wiki.slice(3).replace(/ /g, '_'))}`;
 
-function zacniHru(kat, pocet) {
-  hra?.zrusAI?.abort();
-  hra = { kat, pocet, zasoba: poradiFilmu(kat), odehrane: [], kolo: 0 };
+function zacniHru(rezim, kat, pocet) {
+  hra?.zrus.abort();
+  const ai = ctiAI();
+  hra = {
+    kat, pocet, ai,
+    aiOtazky: rezim === 'generuj',
+    generuje: rezim === 'generuj' && !!ai.klicYoutube,
+    generator: { navrhy: [], vynechat: nacti(trvale, klicGenerovanych(kat)) || [] },
+    zrus: new AbortController(),
+    zasoba: poradiFilmu(kat), odehrane: [], kolo: 0, vadne: 0,
+  };
   $('postup').replaceChildren(...Array.from({ length: pocet }, () => document.createElement('li')));
   ukazObrazovku('hra');
   dalsiKolo();
@@ -146,9 +181,37 @@ function dalsiKolo() {
   vezmiFilm();
 }
 
-function vezmiFilm() {
+// Další kolo se generuje už během hraní toho současného.
+function chystejDalsi() {
+  if (!hra.generuje || hra.pristi) return;
+  hra.pristi = vyrobKolo(hra.ai, hra.kat, hra.generator, hra.zrus.signal);
+  hra.pristi.catch(() => { /* chybu ukáže vezmiFilm, až na kolo dojde */ });
+}
+
+async function vezmiFilm() {
   hra.zrusAI?.abort();
-  hra.film = hra.zasoba.shift();
+  if (hra.generuje) {
+    const tatoHra = hra;
+    hra.faze = 'generovani';
+    hra.film = null;
+    $('casProuzek').style.transform = 'scaleX(0)';
+    opona([['otazka', 'AI připravuje ukázku'], ['mensi', 'Vybírá film, hledá scénu a ověřuje otázku. Chvíli to potrvá.']]);
+    tlacitka(null);
+    chystejDalsi();
+    try {
+      const film = await hra.pristi;
+      if (hra !== tatoHra) return;
+      hra.film = film;
+    } catch (e) {
+      if (hra !== tatoHra) return;
+      chybaGenerovani(e instanceof Chyba ? e.message : 'Nepodařilo se spojit s AI, YouTube nebo Wikipedií.');
+      return;
+    } finally {
+      tatoHra.pristi = null;
+    }
+  } else {
+    hra.film = hra.zasoba.shift();
+  }
   if (!hra.film) {
     hra.faze = 'chyba';
     opona([['otazka', 'Ukázky se nedaří přehrát.'], ['mensi', 'Zkontrolujte připojení a jestli prohlížeč neblokuje YouTube.']]);
@@ -158,6 +221,12 @@ function vezmiFilm() {
   hra.otazka = null;
   hra.odhaleno = false;
   pustUkazku();
+}
+
+function chybaGenerovani(text) {
+  hra.faze = 'chybaGenerovani';
+  opona([['otazka', 'Ukázku se nepodařilo vygenerovat.'], ['mensi', text]]);
+  tlacitka('Zkusit znovu', { znovu: true, popisek: 'Dohrát z archivu' });
 }
 
 async function pustUkazku() {
@@ -172,7 +241,6 @@ async function pustUkazku() {
     await pripravPrehravac();
   } catch {
     if (hra !== tatoHra) return;
-    hra.zasoba.unshift(film);
     hra.faze = 'bezYoutube';
     opona([['otazka', 'YouTube se nepodařilo načíst.'], ['mensi', 'Zkontrolujte připojení nebo vypněte blokování reklam pro tuto stránku.']]);
     tlacitka('Zkusit znovu');
@@ -192,10 +260,13 @@ async function pustUkazku() {
       opona([['velke', 'Který film to byl?']]);
       tlacitka('Ukázat odpověď', { znovu: true });
       pripravOtazku();
+      if (hra.kolo < hra.pocet) chystejDalsi();
     },
     chyba: () => { // video zmizelo nebo ho nelze vložit: vezme se jiný film
       zastavUkazku();
+      hra.vadne += 1;
       if (hra.odhaleno) ukazOdpoved();
+      else if (hra.generuje && hra.vadne % 4 === 0) chybaGenerovani('Nalezená videa nejde ve hře přehrát.');
       else vezmiFilm();
     },
     zaseknuto: () => {
@@ -220,13 +291,17 @@ function overenaOtazka(film) {
 function pripravOtazku() {
   if (hra.otazka) return;
   const film = hra.film;
-  if (!aiAktivni()) {
+  if (film.hotova) {
+    hra.otazka = Promise.resolve(film.hotova);
+    return;
+  }
+  if (!hra.aiOtazky) {
     hra.otazka = Promise.resolve(overenaOtazka(film));
     return;
   }
   hra.zrusAI = new AbortController();
-  const signal = AbortSignal.any([hra.zrusAI.signal, AbortSignal.timeout(45000)]);
-  hra.otazka = vymysliOtazku(ctiAI(), film, signal).catch((e) => {
+  const signal = AbortSignal.any([hra.zrus.signal, hra.zrusAI.signal, AbortSignal.timeout(45000)]);
+  hra.otazka = vymysliOtazku(hra.ai, film, signal).catch((e) => {
     console.warn('Otázka od AI se nepoužila:', e.message);
     return overenaOtazka(film);
   });
@@ -235,7 +310,7 @@ function pripravOtazku() {
 function ukazOdpoved() {
   const f = hra.film;
   hra.faze = 'odpoved';
-  opona([['velke', f.nazev], ['mensi', [f.original, f.rok].filter(Boolean).join(', ')]], true);
+  opona([['velke', f.nazev], ['mensi', [f.original, f.rok].filter(Boolean).join(', ')], f.hotova && ['mensi', 'Ukázku vybrala AI']], true);
   tlacitka('Doplňující otázka', { znovu: true });
 }
 
@@ -271,7 +346,8 @@ const kroky = {
     else konecHry();
   },
   zaseknuto: () => pustUkazku(),
-  bezYoutube: () => vezmiFilm(),
+  bezYoutube: () => pustUkazku(),
+  chybaGenerovani: () => vezmiFilm(),
   chyba: () => zpetNaUvod(),
 };
 
@@ -288,15 +364,23 @@ function konecHry() {
   $('novaHra').focus();
 }
 
+function dohrajZArchivu() {
+  hra.generuje = false;
+  hra.aiOtazky = false;
+  const videne = hra.odehrane.map((f) => f.nazev);
+  hra.zasoba = hra.zasoba.filter((f) => !videne.includes(f.nazev));
+  vezmiFilm();
+}
+
 function zpetNaUvod() {
-  hra?.zrusAI?.abort();
+  hra?.zrus.abort();
   hra = null;
   zastavUkazku();
   ukazObrazovku('uvod');
 }
 
 $('dal').addEventListener('click', () => kroky[hra?.faze]?.());
-$('znovu').addEventListener('click', () => pustUkazku());
+$('znovu').addEventListener('click', () => (hra?.faze === 'chybaGenerovani' ? dohrajZArchivu() : pustUkazku()));
 $('ukoncit').addEventListener('click', zpetNaUvod);
 $('novaHra').addEventListener('click', () => ukazObrazovku('uvod'));
 
@@ -304,10 +388,18 @@ $('novaHra').addEventListener('click', () => ukazObrazovku('uvod'));
 $('pocet').addEventListener('input', () => { $('pocetVypis').value = $('pocet').value; });
 $('nastaveni').addEventListener('submit', (e) => {
   e.preventDefault();
-  const kat = new FormData(e.target).get('kat');
+  const volby = new FormData(e.target);
+  const kat = volby.get('kat');
+  const rezim = volby.get('rezim');
+  if (rezim === 'generuj' && !aiPripravena()) {
+    $('ai').open = true;
+    $('aiVysledek').textContent = 'Ke generování vyplňte model a API klíč k AI.';
+    (ctiAI().model ? $('aiKlic') : $('aiModel')).focus();
+    return;
+  }
   const pocet = Math.min(20, Math.max(1, Number($('pocet').value)));
-  uloz(trvale, 'videostop-volba', { kat, pocet });
-  zacniHru(kat, pocet);
+  uloz(trvale, 'videostop-volba', { rezim, kat, pocet });
+  zacniHru(rezim, kat, pocet);
 });
 
 const volba = nacti(trvale, 'videostop-volba');
@@ -315,6 +407,7 @@ if (volba) {
   document.querySelectorAll('[name=kat]').forEach((r) => { r.checked = r.value === volba.kat; });
   if (!document.querySelector('[name=kat]:checked')) document.querySelector('[name=kat]').checked = true;
   $('pocet').value = volba.pocet;
+  document.querySelector(`[name=rezim][value=${volba.rezim === 'generuj' ? 'generuj' : 'archiv'}]`).checked = true;
 }
 $('pocetVypis').value = $('pocet').value;
 
@@ -323,30 +416,49 @@ const ctiAI = () => ({
   poskytovatel: $('aiPoskytovatel').value,
   model: $('aiModel').value.trim(),
   klic: $('aiKlic').value.trim(),
+  klicYoutube: $('ytKlic').value.trim(),
 });
-const aiAktivni = () => { const a = ctiAI(); return $('aiZap').checked && !!a.klic && !!a.model; };
+const aiPripravena = () => { const a = ctiAI(); return !!a.klic && !!a.model; };
+
+function ukazRezim() {
+  const generuj = document.querySelector('[name=rezim]:checked').value === 'generuj';
+  $('ai').hidden = !generuj;
+  if (generuj && !(aiPripravena() && ctiAI().klicYoutube)) $('ai').open = true;
+}
 
 function nabidkaModelu() {
   $('aiModely').replaceChildren(...MODELY[$('aiPoskytovatel').value].map((m) => new Option(m, m)));
 }
 
 function ulozAI() {
-  const { poskytovatel, model, klic } = ctiAI();
+  const { poskytovatel, model, klic, klicYoutube } = ctiAI();
   const pamatovat = $('aiPamatovat').checked;
-  uloz(trvale, 'videostop-ai', { zap: $('aiZap').checked, poskytovatel, model, pamatovat });
+  uloz(trvale, 'videostop-ai', { poskytovatel, model, pamatovat });
   uloz(trvale, 'videostop-klic', pamatovat && klic ? klic : null);
   uloz(docasne, 'videostop-klic', klic || null);
-  $('aiStav').textContent = aiAktivni() ? model : $('aiZap').checked ? 'chybí klíč nebo model' : 'vypnuto';
+  uloz(trvale, 'videostop-klic-yt', pamatovat && klicYoutube ? klicYoutube : null);
+  uloz(docasne, 'videostop-klic-yt', klicYoutube || null);
+  $('aiStav').textContent = !aiPripravena() ? 'chybí klíč nebo model' : klicYoutube ? model : `${model}, jen otázky`;
 }
 
 const ai = nacti(trvale, 'videostop-ai') || {};
 $('aiPoskytovatel').value = ai.poskytovatel in MODELY ? ai.poskytovatel : 'anthropic';
 $('aiModel').value = ai.model || MODELY[$('aiPoskytovatel').value][0];
-$('aiZap').checked = !!ai.zap;
 $('aiPamatovat').checked = !!ai.pamatovat;
 $('aiKlic').value = nacti(docasne, 'videostop-klic') || nacti(trvale, 'videostop-klic') || '';
+$('ytKlic').value = nacti(docasne, 'videostop-klic-yt') || nacti(trvale, 'videostop-klic-yt') || '';
 nabidkaModelu();
 ulozAI();
+ukazRezim();
+document.querySelectorAll('[name=rezim]').forEach((r) => r.addEventListener('change', ukazRezim));
+
+$('premium').checked = !!nacti(trvale, 'videostop-premium');
+const ukazPremium = () => { $('premiumPopis').hidden = !$('premium').checked; };
+ukazPremium();
+$('premium').addEventListener('change', () => {
+  uloz(trvale, 'videostop-premium', $('premium').checked || null);
+  ukazPremium();
+});
 
 $('aiPoskytovatel').addEventListener('change', () => {
   nabidkaModelu();
@@ -362,9 +474,10 @@ $('aiTest').addEventListener('click', async () => {
   $('aiVysledek').textContent = 'Zkouším spojení…';
   try {
     await vyzkousej(a);
-    $('aiVysledek').textContent = `Funguje. Model ${a.model} odpověděl.`;
+    if (a.klicYoutube) await vyzkousejYoutube(a.klicYoutube);
+    $('aiVysledek').textContent = `Funguje. Model ${a.model} odpověděl${a.klicYoutube ? ' a YouTube klíč platí' : ', klíč k YouTube chybí'}.`;
   } catch (e) {
-    $('aiVysledek').textContent = e instanceof TypeError ? 'K poskytovateli se nepodařilo připojit.' : e.message;
+    $('aiVysledek').textContent = e instanceof TypeError ? 'Ke službě se nepodařilo připojit.' : e.message;
   }
   $('aiTest').disabled = false;
 });
