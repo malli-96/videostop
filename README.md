@@ -23,7 +23,7 @@ Do `filmy.js` přidejte řádek podle vzoru. `kat` je `cz` nebo `svet`, `pomer` 
 Na začátku hráč volí, odkud kola budou:
 
 - **Z archivu:** ručně ověřené ukázky a otázky z `filmy.js`, bez klíčů.
-- **Vygenerovat nově:** AI navrhne film, ten se ověří na Wikipedii, YouTube Data API najde scény, AI z nich podle názvu a snímků jednu vybere a z článku vznikne otázka. Otázka se použije, jen když je její citace v článku doslova a potvrdí ji druhý dotaz. Co neprojde, zahodí se a zkusí se jiný film. Automatická kontrola není stoprocentní.
+- **Vygenerovat nově:** AI navrhne film, ten se ověří na Wikipedii, YouTube Data API najde scény, AI z nich podle názvu a snímků jednu vybere a z článku vznikne otázka. Otázka se použije, jen když je její citace v článku doslova a potvrdí ji druhý dotaz. Co neprojde, zahodí se a zkusí se jiný film. Hráč může nastavit nejstarší rok filmu; na archiv se toto nastavení nevztahuje. Automatická kontrola není stoprocentní.
 
 Ke generování je potřeba klíč k AI (Anthropic nebo OpenRouter, model s podporou obrázků) a klíč k YouTube Data API v3. Bez klíče k YouTube se ukázky berou z archivu a generují se jen otázky. Klíče zadává hráč ve hře, do repozitáře nikdy nepatří. Klíč k YouTube je vhodné v Google Cloud omezit na adresu hry a na YouTube Data API v3.
 

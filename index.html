@@ -61,6 +61,12 @@
       </div>
     </fieldset>
 
+    <div class="volba" id="stari" hidden>
+      <label for="odRoku">Jen filmy od roku <output id="odRokuVypis" for="odRoku">1980</output></label>
+      <input type="range" id="odRoku" min="1950" max="2020" value="1980">
+      <div class="meze" aria-hidden="true"><span>1950</span><span id="odRokuMax">2020</span></div>
+    </div>
+
     <div class="volba">
       <label for="pocet">Kolik otázek? <output id="pocetVypis" for="pocet">10</output></label>
       <input type="range" id="pocet" min="1" max="20" value="10">

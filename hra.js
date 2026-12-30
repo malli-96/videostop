@@ -158,14 +158,14 @@ function tlacitka(hlavni, { znovu = false, popisek = 'Přehrát znovu' } = {}) {
 
 const odkazWiki = (film) => `https://${film.wiki.slice(0, 2)}.wikipedia.org/wiki/${encodeURIComponent(film.wiki.slice(3).replace(/ /g, '_'))}`;
 
-function zacniHru(rezim, kat, pocet) {
+function zacniHru(rezim, kat, pocet, odRoku) {
   hra?.zrus.abort();
   const ai = ctiAI();
   hra = {
     kat, pocet, ai,
     aiOtazky: rezim === 'generuj',
     generuje: rezim === 'generuj' && !!ai.klicYoutube,
-    generator: { navrhy: [], vynechat: nacti(trvale, klicGenerovanych(kat)) || [] },
+    generator: { odRoku, navrhy: [], vynechat: nacti(trvale, klicGenerovanych(kat)) || [] },
     zrus: new AbortController(),
     zasoba: poradiFilmu(kat), odehrane: [], kolo: 0, vadne: 0,
   };
@@ -398,18 +398,25 @@ $('nastaveni').addEventListener('submit', (e) => {
     return;
   }
   const pocet = Math.min(20, Math.max(1, Number($('pocet').value)));
-  uloz(trvale, 'videostop-volba', { rezim, kat, pocet });
-  zacniHru(rezim, kat, pocet);
+  const odRoku = Number($('odRoku').value);
+  uloz(trvale, 'videostop-volba', { rezim, kat, pocet, odRoku });
+  zacniHru(rezim, kat, pocet, odRoku);
 });
+
+const ukazRok = () => { $('odRokuVypis').value = $('odRoku').value; };
+$('odRoku').max = $('odRokuMax').textContent = new Date().getFullYear() - 5;
+$('odRoku').addEventListener('input', ukazRok);
 
 const volba = nacti(trvale, 'videostop-volba');
 if (volba) {
   document.querySelectorAll('[name=kat]').forEach((r) => { r.checked = r.value === volba.kat; });
   if (!document.querySelector('[name=kat]:checked')) document.querySelector('[name=kat]').checked = true;
   $('pocet').value = volba.pocet;
+  if (volba.odRoku) $('odRoku').value = volba.odRoku;
   document.querySelector(`[name=rezim][value=${volba.rezim === 'generuj' ? 'generuj' : 'archiv'}]`).checked = true;
 }
 $('pocetVypis').value = $('pocet').value;
+ukazRok();
 
 /* ---------- Nastavení AI ---------- */
 const ctiAI = () => ({
@@ -423,6 +430,7 @@ const aiPripravena = () => { const a = ctiAI(); return !!a.klic && !!a.model; };
 function ukazRezim() {
   const generuj = document.querySelector('[name=rezim]:checked').value === 'generuj';
   $('ai').hidden = !generuj;
+  $('stari').hidden = !generuj;
   if (generuj && !(aiPripravena() && ctiAI().klicYoutube)) $('ai').open = true;
 }
 

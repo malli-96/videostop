@@ -133,19 +133,23 @@ const SCHEMA_NAVRHU = {
   additionalProperties: false,
 };
 
-async function navrhniFilmy(nastaveni, kat, vynechat, signal) {
-  const desetileti = kat === 'cz' ? ['50. a 60.', '70.', '80.', '90.', 'nultých', 'desátých a dvacátých'] : ['60. a 70.', '80.', '90.', 'nultých', 'desátých a dvacátých'];
+async function navrhniFilmy(nastaveni, kat, { odRoku, vynechat }, signal) {
+  // Pokaždé jiné období uvnitř povoleného rozsahu, aby se výběr neopakoval.
+  const letos = new Date().getFullYear();
+  const obdobiOd = odRoku + Math.floor(Math.random() * Math.max(1, letos - odRoku - 9));
+  const obdobiDo = Math.min(letos, obdobiOd + 10);
   const zanr = nahodne(['komedie', 'dobrodružný nebo pohádka', 'drama', 'krimi nebo thriller', 'rodinný', 'sci-fi, fantasy nebo historický']);
   const { filmy } = await zeptej(nastaveni, `Navrhni 8 ${kat === 'cz' ? 'českých nebo československých' : 'zahraničních (nečeských)'} celovečerních filmů do kvízu, ve kterém hráči poznávají film podle krátké scény.
 
 - Filmy musí běžný český divák znát a musí mít slavné scény, které lidé dávají na YouTube.
-- Aby byl výběr pokaždé jiný, dej přednost filmům z ${nahodne(desetileti)} let a aspoň dvěma s žánrem: ${zanr}. Zbytek zvol pestře.
+- Všechny filmy musí mít premiéru v roce ${odRoku} nebo později. Starší nenavrhuj.
+- Aby byl výběr pokaždé jiný, dej přednost filmům z let ${obdobiOd}–${obdobiDo} a aspoň dvěma s žánrem: ${zanr}. Zbytek zvol pestře.
 - Žádné seriály ani dokumenty.
 - nazev: český název. original: původní název, u českých filmů prázdný řetězec. rok: rok premiéry.
 - wiki: přesný název článku o filmu na ${kat === 'cz' ? 'české' : 'anglické'} Wikipedii.
 - Nenavrhuj tyto filmy: ${vynechat.slice(-150).join(', ') || '(žádné)'}`, SCHEMA_NAVRHU, signal);
   const mimo = new Set(vynechat.map((n) => srovnej(n)));
-  return (filmy || []).filter((f) => f.nazev && f.rok && f.wiki && !mimo.has(srovnej(f.nazev)))
+  return (filmy || []).filter((f) => f.nazev && f.rok >= odRoku && f.wiki && !mimo.has(srovnej(f.nazev)))
     .map((f) => ({ ...f, kat, original: srovnej(f.original) === srovnej(f.nazev) ? '' : f.original || '', wiki: `${kat === 'cz' ? 'cs' : 'en'}:${f.wiki.replace(/^(cs|en):/i, '').replace(/_/g, ' ')}`, otazky: [] }));
 }
 
@@ -157,15 +161,19 @@ async function overFilm(film, signal) {
   }
 }
 
-/** Vyrobí jedno kolo. `stav` ({ navrhy, vynechat }) drží návrhy a použité filmy po celou hru. */
+/** Vyrobí jedno kolo. `stav` ({ odRoku, navrhy, vynechat }) drží nejstarší povolený rok, návrhy a použité filmy po celou hru. */
 export async function vyrobKolo(nastaveni, kat, stav, zrus) {
   const signal = () => AbortSignal.any([zrus, AbortSignal.timeout(60000)]);
   let posledni;
   for (let pokus = 0; pokus < MAX_POKUSU; pokus++) {
     try {
-      if (!stav.navrhy.length) stav.navrhy = await navrhniFilmy(nastaveni, kat, stav.vynechat, signal());
+      if (!stav.navrhy.length) stav.navrhy = await navrhniFilmy(nastaveni, kat, stav, signal());
       const film = stav.navrhy.shift();
-      if (!film) throw new Chyba('Model nenavrhl žádný nový film.');
+      if (!film) {
+        // V úzkém rozsahu let mohou nové filmy dojít: nejdéle nehrané se znovu povolí.
+        stav.vynechat.splice(0, Math.ceil(stav.vynechat.length / 2));
+        throw new Chyba('Model nenavrhl žádný nový film. Zkuste nastavit starší rok.');
+      }
       stav.vynechat.push(film.nazev);
       await overFilm(film, signal());
       const ukazka = await vyberUkazku(nastaveni, film, signal());

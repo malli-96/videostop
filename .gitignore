@@ -1,1 +1,4 @@
 .claude/
+# Osobní poznámky a klíče
+*.txt
+.env*
