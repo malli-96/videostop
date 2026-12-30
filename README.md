@@ -2,7 +2,7 @@
 
 Hra na hádání filmů podle krátkých ukázek. Běží celá v prohlížeči, bez serveru.
 
-Hráč zvolí českou nebo světovou kinematografii a 1–20 otázek. Každé kolo má čtyři kroky, na další se vždy čeká na pokyn: ukázka (17–18 s), název filmu, doplňující otázka, odpověď.
+Hráč zvolí českou nebo světovou kinematografii a 1–20 otázek. Každé kolo má čtyři kroky, na další se vždy čeká na pokyn: ukázka (17–18 s, před ní filmový odpočet 3–2–1), název filmu, doplňující otázka, odpověď.
 
 ## Soubory
 

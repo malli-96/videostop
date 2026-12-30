@@ -99,9 +99,20 @@ setInterval(() => {
   const cas = prehravac.getCurrentTime?.() ?? 0;
   const hraje = prehravac.getPlayerState() === YT.PlayerState.PLAYING;
 
+  const naMiste = hraje && cas >= film.start - 0.5 && cas < film.start + film.delka;
+
+  if (ukazka.odpocitava) { // video se zatím potichu načte a počká
+    if (naMiste && !ukazka.nachystana) {
+      ukazka.nachystana = true;
+      prehravac.pauseVideo();
+    }
+    return;
+  }
   if (!ukazka.bezi) {
-    if (hraje && cas >= film.start && cas < film.start + film.delka) {
+    if (Date.now() - ukazka.odPokusu > 1000) $('odpocet').hidden = true; // pod ním je hláška o načítání
+    if (naMiste) {
       ukazka.bezi = true;
+      $('odpocet').hidden = true;
       $('opona').classList.add('pryc');
       zprava('');
     } else if (Date.now() - ukazka.odPokusu > 15000) {
@@ -115,8 +126,26 @@ setInterval(() => {
   }
 }, 100);
 
+async function odpocitej(tato) {
+  tato.odpocitava = true;
+  $('odpocet').hidden = false;
+  for (const cislo of [3, 2, 1]) {
+    $('odpocetCislo').textContent = cislo;
+    await new Promise((r) => { setTimeout(r, 1000); });
+    if (ukazka !== tato) return;
+  }
+  tato.odpocitava = false;
+  tato.odPokusu = Date.now();
+  prehravac.unMute();
+  if (tato.nachystana) {
+    prehravac.seekTo(tato.film.start, true);
+    prehravac.playVideo();
+  }
+}
+
 function zastavUkazku() {
   ukazka = null;
+  $('odpocet').hidden = true;
   prehravac?.pauseVideo?.();
   $('opona').classList.remove('pryc');
 }
@@ -220,7 +249,7 @@ async function vezmiFilm() {
   }
   hra.otazka = null;
   hra.odhaleno = false;
-  pustUkazku();
+  pustUkazku(true);
 }
 
 function chybaGenerovani(text) {
@@ -229,7 +258,7 @@ function chybaGenerovani(text) {
   tlacitka('Zkusit znovu', { znovu: true, popisek: 'Dohrát z archivu' });
 }
 
-async function pustUkazku() {
+async function pustUkazku(sOdpoctem = false) {
   const tatoHra = hra;
   const film = hra.film;
   hra.faze = 'ukazka';
@@ -278,7 +307,10 @@ async function pustUkazku() {
   };
   // Užší obraz (4:3) dostane užší rámeček, aby se nahoře a dole neořízl.
   $('platno').style.setProperty('--sirka', `${Math.min(1, film.pomer / (16 / 9)) * 100}%`);
-  prehravac.unMute();
+  if (sOdpoctem) {
+    prehravac.mute();
+    odpocitej(ukazka);
+  } else prehravac.unMute();
   prehravac.loadVideoById({ videoId: film.video, startSeconds: film.start });
 }
 
@@ -346,7 +378,7 @@ const kroky = {
     else konecHry();
   },
   zaseknuto: () => pustUkazku(),
-  bezYoutube: () => pustUkazku(),
+  bezYoutube: () => pustUkazku(true),
   chybaGenerovani: () => vezmiFilm(),
   chyba: () => zpetNaUvod(),
 };

@@ -122,3 +122,25 @@ input[type=range] { width: 100%; height: 2rem; margin: 0; accent-color: var(--zl
 
 /* Pod oponou nesmí nikde prosvítat video. */
 .platno:has(.opona:not(.pryc)) .vyrez { opacity: 0; }
+
+/* Filmový odpočet před ukázkou */
+@property --vysec { syntax: "<angle>"; inherits: false; initial-value: 0deg; }
+.odpocet { position: absolute; inset: -1px; container-type: size; overflow: hidden; display: grid; place-items: center; background: radial-gradient(circle, #bdbdbd 25%, #8d8d8d 65%, #3c3c3c 115%); }
+.odpocet > * { grid-area: 1 / 1; }
+/* Osový kříž a pod ním dva kruhy */
+.odpocet::before {
+  content: ""; grid-area: 1 / 1; width: 100%; height: 100%;
+  background:
+    radial-gradient(circle, transparent 32cqh, #fff 32.3cqh 36.2cqh, transparent 36.5cqh 40cqh, #fff 40.3cqh 41.8cqh, transparent 42.1cqh),
+    linear-gradient(#1c1c1c, #1c1c1c) center / 100% max(2px, .5cqh) no-repeat,
+    linear-gradient(#1c1c1c, #1c1c1c) center / max(2px, .5cqh) 100% no-repeat;
+}
+/* Ručička, která za sekundu oběhne celý kruh */
+.odpocet::after {
+  content: ""; grid-area: 1 / 1; width: 100%; height: 100%;
+  background: conic-gradient(rgb(0 0 0 / .3) var(--vysec), transparent calc(var(--vysec) + .3deg));
+  animation: vysec 1s linear infinite;
+}
+.odpocet span { z-index: 1; color: #fff; font-size: 56cqh; font-weight: 800; line-height: 1; font-variant-numeric: lining-nums; }
+@keyframes vysec { to { --vysec: 360deg; } }
+@media (prefers-reduced-motion: reduce) { .odpocet::after { animation: none; } }
