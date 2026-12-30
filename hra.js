@@ -47,7 +47,7 @@ let prehravac;
 let pripraven;
 let adresaPrehravace;
 let rozhrani;
-let ukazka = null; // { film, konec(), chyba(), odPokusu, bezi }
+let ukazka = null; // { film, krok, konec(), chyba(), zaseknuto(), odPokusu, nactenaOd, bezi }
 
 function nactiRozhrani() {
   rozhrani ??= new Promise((hotovo, selhalo) => {
@@ -101,11 +101,16 @@ setInterval(() => {
 
   const naMiste = hraje && cas >= film.start - 0.5 && cas < film.start + film.delka;
 
-  if (ukazka.odpocitava) { // video se zatím potichu načte a počká
-    if (naMiste && !ukazka.nachystana) {
-      ukazka.nachystana = true;
+  if (ukazka.krok === 'odpocet') return;
+  if (ukazka.krok === 'nacitani') { // video se potichu rozběhne, zastaví a načte dopředu, pak začne odpočet
+    if (naMiste && !ukazka.nactenaOd) {
+      ukazka.nactenaOd = Date.now();
       prehravac.pauseVideo();
     }
+    if (ukazka.nactenaOd) {
+      const nacteno = (prehravac.getVideoLoadedFraction?.() ?? 0) * (prehravac.getDuration?.() ?? 0);
+      if (nacteno >= film.start + 5 || Date.now() - ukazka.nactenaOd > 4000) odpocitej(ukazka);
+    } else if (Date.now() - ukazka.odPokusu > 15000) ukazka.zaseknuto();
     return;
   }
   if (!ukazka.bezi) {
@@ -127,20 +132,18 @@ setInterval(() => {
 }, 100);
 
 async function odpocitej(tato) {
-  tato.odpocitava = true;
+  tato.krok = 'odpocet';
   $('odpocet').hidden = false;
   for (const cislo of [3, 2, 1]) {
     $('odpocetCislo').textContent = cislo;
     await new Promise((r) => { setTimeout(r, 1000); });
     if (ukazka !== tato) return;
   }
-  tato.odpocitava = false;
+  tato.krok = 'hrani';
   tato.odPokusu = Date.now();
   prehravac.unMute();
-  if (tato.nachystana) {
-    prehravac.seekTo(tato.film.start, true);
-    prehravac.playVideo();
-  }
+  prehravac.seekTo(tato.film.start, true);
+  prehravac.playVideo();
 }
 
 function zastavUkazku() {
@@ -279,6 +282,7 @@ async function pustUkazku(sOdpoctem = false) {
 
   ukazka = {
     film,
+    krok: sOdpoctem ? 'nacitani' : 'hrani',
     bezi: false,
     odPokusu: Date.now(),
     konec: () => {
@@ -307,10 +311,8 @@ async function pustUkazku(sOdpoctem = false) {
   };
   // Užší obraz (4:3) dostane užší rámeček, aby se nahoře a dole neořízl.
   $('platno').style.setProperty('--sirka', `${Math.min(1, film.pomer / (16 / 9)) * 100}%`);
-  if (sOdpoctem) {
-    prehravac.mute();
-    odpocitej(ukazka);
-  } else prehravac.unMute();
+  if (sOdpoctem) prehravac.mute();
+  else prehravac.unMute();
   prehravac.loadVideoById({ videoId: film.video, startSeconds: film.start });
 }
 
@@ -377,7 +379,7 @@ const kroky = {
     if (hra.kolo < hra.pocet) dalsiKolo();
     else konecHry();
   },
-  zaseknuto: () => pustUkazku(),
+  zaseknuto: () => pustUkazku(!hra.odhaleno),
   bezYoutube: () => pustUkazku(true),
   chybaGenerovani: () => vezmiFilm(),
   chyba: () => zpetNaUvod(),
