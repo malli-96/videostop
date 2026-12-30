@@ -1,0 +1,118 @@
+:root {
+  --noc: #161d2b;
+  --plocha: #212b3e;
+  --linka: #3a4760;
+  --papir: #f3efe4;
+  --tlumena: #aab4c6;
+  --zluta: #f2b632;
+  --cervena: #e4573d;
+  color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+
+body {
+  margin: 0;
+  min-height: 100dvh;
+  background: var(--noc);
+  color: var(--papir);
+  font: 400 1.0625rem/1.5 Archivo, "Segoe UI", system-ui, sans-serif;
+}
+
+h1, h2 { margin: 0; line-height: 1; text-wrap: balance; }
+p { margin: 0; }
+button, input, select { font: inherit; color: inherit; }
+button { cursor: pointer; }
+:focus-visible { outline: 3px solid var(--papir); outline-offset: 3px; }
+
+.hlavni, .vedlejsi {
+  border-radius: 8px;
+  padding: .8rem 1.4rem;
+  font-weight: 700;
+  border: 2px solid transparent;
+}
+.hlavni { background: var(--zluta); color: var(--noc); }
+.hlavni:hover { background: #ffcb55; }
+.hlavni:disabled { background: var(--linka); color: var(--tlumena); cursor: default; }
+.vedlejsi { background: none; border-color: var(--linka); }
+.vedlejsi:hover { border-color: var(--tlumena); }
+.textove { background: none; border: 0; padding: .4rem 0; color: var(--tlumena); text-decoration: underline; text-underline-offset: 3px; }
+.textove:hover { color: var(--papir); }
+
+/* Úvod */
+.uvod, .konec { max-width: 40rem; margin: 0 auto; padding: clamp(2rem, 8vh, 5rem) 1.25rem 3rem; }
+.uvod h1 { font-size: clamp(3.2rem, 15vw, 7rem); font-weight: 800; font-stretch: 125%; letter-spacing: -.04em; margin-left: -.05em; color: var(--zluta); }
+.perex { font-size: 1.3rem; margin: .9rem 0 2.5rem; }
+.volba { border: 0; margin: 0 0 2rem; padding: 0; }
+.volba legend, .volba > label { display: flex; justify-content: space-between; align-items: baseline; width: 100%; padding: 0; margin-bottom: .7rem; font-weight: 600; }
+.dvojice { display: grid; grid-template-columns: 1fr 1fr; gap: .75rem; }
+.dvojice input { position: absolute; opacity: 0; }
+.dvojice span { display: grid; align-items: end; min-height: 6.5rem; padding: 1rem; border: 2px solid var(--linka); border-radius: 8px; background: var(--plocha); font-size: 1.15rem; font-weight: 700; line-height: 1.2; cursor: pointer; }
+.dvojice span:hover { border-color: var(--tlumena); }
+.dvojice input:checked + span { background: var(--papir); border-color: var(--papir); color: var(--noc); }
+.dvojice input:focus-visible + span { outline: 3px solid var(--zluta); outline-offset: 3px; }
+output { font-size: 2.4rem; font-weight: 800; line-height: 1; font-variant-numeric: tabular-nums; }
+input[type=range] { width: 100%; height: 2rem; margin: 0; accent-color: var(--zluta); }
+.meze { display: flex; justify-content: space-between; color: var(--tlumena); font-size: .9rem; }
+#nastaveni .hlavni { width: 100%; font-size: 1.2rem; padding: 1.05rem; }
+
+.ai { margin-top: 2.5rem; border-top: 1px solid var(--linka); padding-top: 1rem; }
+.ai summary { cursor: pointer; font-weight: 600; }
+.ai summary span { color: var(--tlumena); font-weight: 400; margin-left: .4rem; }
+.ai > p, .ai > label, .ai > button { margin-top: 1rem; }
+.ai > label { display: block; font-weight: 600; }
+.ai select, .ai input:not([type=checkbox]) { display: block; width: 100%; margin-top: .3rem; padding: .65rem .75rem; border: 1px solid var(--linka); border-radius: 6px; background: var(--plocha); font-weight: 400; }
+.ai .prepinac { font-weight: 400; }
+.prepinac input { width: 1.1rem; height: 1.1rem; margin-right: .4rem; accent-color: var(--zluta); vertical-align: -2px; }
+.drobne { font-size: .92rem; color: var(--tlumena); }
+
+/* Hra: plátno se vejde na výšku i s ovládáním */
+.hra { width: min(100%, calc((100dvh - 13rem) * 16 / 9)); min-width: min(100%, 34rem); margin: 0 auto; padding: 1rem 1rem 2rem; }
+.hra header { display: flex; align-items: center; gap: 1rem; margin-bottom: .75rem; }
+#kolo { font-weight: 700; white-space: nowrap; font-variant-numeric: tabular-nums; }
+#postup { flex: 1; display: flex; gap: 4px; margin: 0; padding: 0; list-style: none; }
+#postup li { flex: 1; max-width: 2.5rem; height: 6px; border-radius: 3px; background: var(--linka); }
+#postup li.hotovo { background: var(--tlumena); }
+#postup li.ted { background: var(--zluta); }
+#ukoncit { margin-left: auto; white-space: nowrap; }
+
+.platno { position: relative; aspect-ratio: 16 / 9; overflow: hidden; border-radius: 10px; background: #000; }
+/* Rámeček je vyšší než výřez: obraz zůstane na středu a titulek videa skončí mimo. */
+.vyrez iframe, .vyrez > div { position: absolute; left: calc((100% - var(--sirka, 100%)) / 2); top: -100%; width: var(--sirka, 100%); height: 300%; border: 0; pointer-events: none; }
+.opona { position: absolute; inset: -1px; display: grid; place-content: center; justify-items: center; gap: .6rem; padding: 1.25rem; text-align: center; background: var(--plocha); }
+.opona.pryc { visibility: hidden; }
+.opona .velke { font-size: clamp(1.6rem, 5.5vw, 3.6rem); font-weight: 800; font-stretch: 112%; line-height: 1.05; letter-spacing: -.02em; text-wrap: balance; }
+.opona .otazka { font-size: clamp(1.25rem, 3.6vw, 2.3rem); font-weight: 700; line-height: 1.2; text-wrap: balance; max-width: 26ch; }
+.opona .odpoved { font-size: clamp(1.4rem, 4.4vw, 2.8rem); font-weight: 800; line-height: 1.1; color: var(--zluta); text-wrap: balance; }
+.opona .mensi { color: var(--tlumena); font-size: clamp(.95rem, 2vw, 1.2rem); }
+.opona .puvodniOtazka { color: var(--tlumena); max-width: 44ch; }
+.opona a { color: inherit; }
+.opona.reseni { background: var(--papir); color: var(--noc); }
+.opona.reseni .mensi { color: #4d586b; }
+
+.cas { height: 6px; margin-top: .6rem; border-radius: 3px; background: var(--plocha); overflow: hidden; }
+#casProuzek { height: 100%; width: 100%; background: var(--cervena); transform: scaleX(0); transform-origin: left; }
+
+.ovladani { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 1rem; margin-top: 1rem; min-height: 3.5rem; }
+.zprava { flex: 1 1 14rem; color: var(--tlumena); }
+.tlacitka { display: flex; flex-direction: row-reverse; flex-wrap: wrap; gap: .75rem; }
+
+/* Konec */
+.konec h2 { font-size: clamp(2.2rem, 7vw, 3.6rem); font-weight: 800; font-stretch: 112%; letter-spacing: -.02em; }
+.konec > p { margin: 1rem 0; }
+#seznam { margin: 0 0 2rem; padding: 0 0 0 2rem; }
+#seznam li { padding: .4rem 0 .4rem .4rem; border-bottom: 1px solid var(--linka); }
+#seznam li::marker { color: var(--tlumena); }
+#seznam span { color: var(--tlumena); }
+
+@media (max-width: 34rem) {
+  .hra { padding-inline: .75rem; }
+  #postup { display: none; }
+  .platno { overflow: hidden; }
+  .opona { gap: .3rem; padding: .75rem; }
+  .tlacitka, .tlacitka button { width: 100%; }
+}
+
+/* Pod oponou nesmí nikde prosvítat video. */
+.platno:has(.opona:not(.pryc)) .vyrez { opacity: 0; }

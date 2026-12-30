@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://www.youtube.com; frame-src https://www.youtube-nocookie.com https://www.youtube.com; connect-src https://api.anthropic.com https://openrouter.ai https://cs.wikipedia.org https://en.wikipedia.org; style-src 'self' https://fonts.googleapis.com 'unsafe-inline'; font-src https://fonts.gstatic.com; img-src 'self' data:">
+<title>Videostop – poznáš film podle ukázky?</title>
+<meta name="description" content="Hra na hádání filmů podle krátkých ukázek. Česká i světová kinematografie.">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%23f2b632'/><path d='M12 9l11 7-11 7z' fill='%23161d2b'/></svg>">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@75..125,400..800&display=swap">
+<link rel="stylesheet" href="styl.css">
+</head>
+<body>
+
+<main id="uvod" class="obrazovka uvod">
+  <h1>Videostop</h1>
+  <p class="perex">Pustíme krátkou ukázku. Vy poznáte film.</p>
+
+  <form id="nastaveni">
+    <fieldset class="volba">
+      <legend>Odkud budou filmy?</legend>
+      <div class="dvojice">
+        <label><input type="radio" name="kat" value="cz" checked><span>Česká kinematografie</span></label>
+        <label><input type="radio" name="kat" value="svet"><span>Světová kinematografie</span></label>
+      </div>
+    </fieldset>
+
+    <div class="volba">
+      <label for="pocet">Kolik otázek? <output id="pocetVypis" for="pocet">10</output></label>
+      <input type="range" id="pocet" min="1" max="20" value="10">
+      <div class="meze" aria-hidden="true"><span>1</span><span>20</span></div>
+    </div>
+
+    <button class="hlavni" type="submit">Spustit první ukázku</button>
+  </form>
+
+  <details class="ai" id="ai">
+    <summary>Doplňující otázky od AI <span id="aiStav">vypnuto</span></summary>
+    <p>Hra funguje i bez AI, s předem ověřenými otázkami. S vlastním API klíčem může otázky k filmům vymýšlet model podle článku na Wikipedii. Když otázka neprojde kontrolou proti článku, použije se ověřená.</p>
+    <label class="prepinac"><input type="checkbox" id="aiZap"> Používat otázky od AI</label>
+    <label>Poskytovatel
+      <select id="aiPoskytovatel">
+        <option value="anthropic">Anthropic (Claude)</option>
+        <option value="openrouter">OpenRouter (modely různých firem)</option>
+      </select>
+    </label>
+    <label>Model
+      <input id="aiModel" list="aiModely" autocomplete="off" spellcheck="false">
+      <datalist id="aiModely"></datalist>
+    </label>
+    <label>API klíč
+      <input id="aiKlic" type="password" autocomplete="off" spellcheck="false">
+    </label>
+    <label class="prepinac"><input type="checkbox" id="aiPamatovat"> Zapamatovat klíč v tomto prohlížeči</label>
+    <p class="drobne">Klíč se posílá jen zvolenému poskytovateli. Bez zapamatování zmizí po zavření karty.</p>
+    <button type="button" class="vedlejsi" id="aiTest">Vyzkoušet připojení</button>
+    <p id="aiVysledek" role="status"></p>
+  </details>
+</main>
+
+<main id="hra" class="obrazovka hra" hidden>
+  <header>
+    <span id="kolo"></span>
+    <ol id="postup" aria-hidden="true"></ol>
+    <button type="button" class="textove" id="ukoncit">Ukončit hru</button>
+  </header>
+
+  <div id="platno" class="platno">
+    <div class="vyrez"><div id="prehravac"></div></div>
+    <div id="opona" class="opona"></div>
+  </div>
+  <div class="cas" aria-hidden="true"><div id="casProuzek"></div></div>
+
+  <section class="ovladani">
+    <div id="zprava" class="zprava" aria-live="polite"></div>
+    <div class="tlacitka">
+      <button type="button" class="hlavni" id="dal"></button>
+      <button type="button" class="vedlejsi" id="znovu">Přehrát znovu</button>
+    </div>
+  </section>
+</main>
+
+<main id="konec" class="obrazovka konec" hidden>
+  <h2>To byla poslední ukázka</h2>
+  <p>Tyto filmy jste dnes viděli:</p>
+  <ol id="seznam"></ol>
+  <button type="button" class="hlavni" id="novaHra">Hrát znovu s jinými filmy</button>
+</main>
+
+<noscript>Hra potřebuje zapnutý JavaScript.</noscript>
+<script type="module" src="hra.js"></script>
+</body>
+</html>
