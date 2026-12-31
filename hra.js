@@ -1,6 +1,11 @@
 import { FILMY } from './filmy.js';
 import { MODELY, Chyba, vymysliOtazku, vyzkousej } from './ai.js';
 import { vyrobKolo, vyzkousejYoutube } from './generuj.js';
+import { odpovedJeVNazvu, kliceFilmu } from './text.js';
+
+const CEKANI_NA_AI = 12000; // pak nastoupí archiv; s načtením videa to dá zhruba 15 s
+const CEKANI_NA_VIDEO = 12000;
+const CEKANI_NA_OTAZKU = 8000;
 
 const $ = (id) => document.getElementById(id);
 
@@ -20,10 +25,24 @@ function zamichej(pole) {
   return p;
 }
 
+/* ---------- Archiv: filmy z repozitáře a filmy, které hráč nechal vygenerovat ---------- */
+const VLASTNI = 'videostop-archiv';
+const vlastniFilmy = () => nacti(trvale, VLASTNI) || [];
+
+function pridejDoArchivu(film) {
+  const { hotova, navrhy, ...f } = film;
+  if (!hotova) return;
+  const klice = kliceFilmu(f);
+  const jeZnamy = [...FILMY, ...vlastniFilmy()].some((x) => x.kat === f.kat && kliceFilmu(x).some((k) => klice.includes(k)));
+  if (!jeZnamy) uloz(trvale, VLASTNI, [...vlastniFilmy(), { ...f, otazky: [[hotova.otazka, hotova.odpoved]] }]);
+}
+
+const zArchivu = (kat, odRoku) => [...FILMY, ...vlastniFilmy()].filter((f) => f.kat === kat && f.rok >= odRoku);
+
 // Nejdřív filmy, které se dlouho nehrály, aby další hra byla jiná.
-function poradiFilmu(kat) {
+function poradiFilmu(kat, odRoku) {
   const hrane = nacti(trvale, `videostop-hrane-${kat}`) || [];
-  const vse = zamichej(FILMY.filter((f) => f.kat === kat));
+  const vse = zamichej(zArchivu(kat, odRoku));
   const nove = vse.filter((f) => !hrane.includes(f.id));
   const stare = hrane.map((id) => vse.find((f) => f.id === id)).filter(Boolean);
   return [...nove, ...stare];
@@ -33,9 +52,9 @@ const klicGenerovanych = (kat) => `videostop-generovane-${kat}`;
 
 function zapisHrany(film) {
   if (film.hotova) {
+    pridejDoArchivu(film);
     const nazvy = nacti(trvale, klicGenerovanych(film.kat)) || [];
     uloz(trvale, klicGenerovanych(film.kat), [...nazvy, film.nazev].slice(-150));
-    return;
   }
   const klic = `videostop-hrane-${film.kat}`;
   const hrane = (nacti(trvale, klic) || []).filter((id) => id !== film.id);
@@ -110,7 +129,7 @@ setInterval(() => {
     if (ukazka.nactenaOd) {
       const nacteno = (prehravac.getVideoLoadedFraction?.() ?? 0) * (prehravac.getDuration?.() ?? 0);
       if (nacteno >= film.start + 5 || Date.now() - ukazka.nactenaOd > 4000) odpocitej(ukazka);
-    } else if (Date.now() - ukazka.odPokusu > 15000) ukazka.zaseknuto();
+    } else if (Date.now() - ukazka.odPokusu > (hraje ? 40000 : CEKANI_NA_VIDEO)) ukazka.zaseknuto(); // hraje, ale jinde: nejspíš reklama
     return;
   }
   if (!ukazka.bezi) {
@@ -134,11 +153,13 @@ setInterval(() => {
 async function odpocitej(tato) {
   tato.krok = 'odpocet';
   $('odpocet').hidden = false;
-  for (const cislo of [3, 2, 1]) {
-    $('odpocetCislo').textContent = cislo;
-    await new Promise((r) => { setTimeout(r, 1000); });
-    if (ukazka !== tato) return;
-  }
+  // Číslice i ručičku řídí jedna časová osa v CSS: přesně tři oběhy, pak ručička stojí.
+  const animace = $('odpocet').getAnimations({ subtree: true }).map((a) => a.finished);
+  await Promise.race([
+    Promise.all([...animace, new Promise((r) => { setTimeout(r, 2900); })]),
+    new Promise((r) => { setTimeout(r, 3500); }), // pro případ, že prohlížeč animace pozastaví
+  ]).catch(() => { /* animace zrušená odchodem ze hry */ });
+  if (ukazka !== tato) return;
   tato.krok = 'hrani';
   tato.odPokusu = Date.now();
   prehravac.unMute();
@@ -193,13 +214,17 @@ const odkazWiki = (film) => `https://${film.wiki.slice(0, 2)}.wikipedia.org/wiki
 function zacniHru(rezim, kat, pocet, odRoku) {
   hra?.zrus.abort();
   const ai = ctiAI();
+  const videne = new Set();
+  const videny = (film) => kliceFilmu(film).some((k) => videne.has(k));
   hra = {
-    kat, pocet, ai,
-    aiOtazky: rezim === 'generuj',
+    kat, pocet, ai, videne, videny,
+    rezimAI: rezim === 'generuj',
+    aiOtazky: rezim === 'generuj' && !ai.klicYoutube,
     generuje: rezim === 'generuj' && !!ai.klicYoutube,
-    generator: { odRoku, navrhy: [], vynechat: nacti(trvale, klicGenerovanych(kat)) || [] },
+    generator: { odRoku, navrhy: [], vynechat: nacti(trvale, klicGenerovanych(kat)) || [], pouzity: videny },
+    hotove: [], // vygenerované filmy, které čekají na své kolo
     zrus: new AbortController(),
-    zasoba: poradiFilmu(kat), odehrane: [], kolo: 0, vadne: 0,
+    zasoba: poradiFilmu(kat, odRoku), odehrane: [], kolo: 0, zaseknute: 0,
   };
   $('postup').replaceChildren(...Array.from({ length: pocet }, () => document.createElement('li')));
   ukazObrazovku('hra');
@@ -208,57 +233,92 @@ function zacniHru(rezim, kat, pocet, odRoku) {
 
 function dalsiKolo() {
   hra.kolo += 1;
+  hra.cekatDo = Date.now() + CEKANI_NA_AI;
   $('kolo').textContent = `Ukázka ${hra.kolo} z ${hra.pocet}`;
   [...$('postup').children].forEach((li, i) => { li.className = i < hra.kolo - 1 ? 'hotovo' : i === hra.kolo - 1 ? 'ted' : ''; });
   vezmiFilm();
 }
 
-// Další kolo se generuje už během hraní toho současného.
-function chystejDalsi() {
-  if (!hra.generuje || hra.pristi) return;
-  hra.pristi = vyrobKolo(hra.ai, hra.kat, hra.generator, hra.zrus.signal);
-  hra.pristi.catch(() => { /* chybu ukáže vezmiFilm, až na kolo dojde */ });
+const prestavka = (ms, signal) => new Promise((r) => {
+  const t = setTimeout(r, ms);
+  signal.addEventListener('abort', () => { clearTimeout(t); r(); }, { once: true });
+});
+
+// Generuje na pozadí celou hru, nejvýš dva filmy do zásoby. Čekání hráčů neomezuje jeho, ale jen vezmiFilm.
+async function vyrabej(h) {
+  if (h.vyrabi) return;
+  h.vyrabi = true;
+  let nezdary = 0;
+  const chybi = () => h.pocet - h.kolo + (h.ceka ? 1 : 0);
+  while (h === hra && h.generuje && h.hotove.length < Math.min(2, chybi())) {
+    try {
+      const film = await vyrobKolo(h.ai, h.kat, h.generator, h.zrus.signal);
+      nezdary = 0;
+      h.chybaAI = '';
+      if (h === hra && !h.videny(film)) h.hotove.push(film);
+    } catch (e) {
+      if (h.zrus.signal.aborted) return;
+      nezdary += 1;
+      h.chybaAI = e instanceof Chyba ? e.message : 'Nepodařilo se spojit s AI, YouTube nebo Wikipedií.';
+      console.warn('Generování selhalo:', h.chybaAI);
+      if ((e.fatalni && !e.docasna) || nezdary >= 4) h.generuje = false;
+      else await prestavka(e.docasna ? 20000 : 3000, h.zrus.signal);
+    }
+    h.probud?.();
+  }
+  h.vyrabi = false;
 }
 
-async function vezmiFilm() {
-  hra.zrusAI?.abort();
-  if (hra.generuje) {
-    const tatoHra = hra;
-    hra.faze = 'generovani';
-    hra.film = null;
-    $('casProuzek').style.transform = 'scaleX(0)';
-    opona([['otazka', 'AI připravuje ukázku'], ['mensi', 'Vybírá film, hledá scénu a ověřuje otázku. Chvíli to potrvá.']]);
-    tlacitka(null);
-    chystejDalsi();
-    try {
-      const film = await hra.pristi;
-      if (hra !== tatoHra) return;
-      hra.film = film;
-    } catch (e) {
-      if (hra !== tatoHra) return;
-      chybaGenerovani(e instanceof Chyba ? e.message : 'Nepodařilo se spojit s AI, YouTube nebo Wikipedií.');
-      return;
-    } finally {
-      tatoHra.pristi = null;
-    }
-  } else {
-    hra.film = hra.zasoba.shift();
+// Vrátí vygenerovaný film, nebo null, když ho AI do daného času nestihne.
+async function pockejNaAI(h, doKdy) {
+  h.ceka = true;
+  vyrabej(h);
+  while (h === hra && !h.hotove.length && h.generuje && Date.now() < doKdy) {
+    await new Promise((r) => {
+      h.probud = r;
+      setTimeout(r, Math.min(1000, Math.max(0, doKdy - Date.now())));
+    });
   }
-  if (!hra.film) {
-    hra.faze = 'chyba';
-    opona([['otazka', 'Ukázky se nedaří přehrát.'], ['mensi', 'Zkontrolujte připojení a jestli prohlížeč neblokuje YouTube.']]);
-    tlacitka('Zpět na začátek');
+  h.ceka = false;
+  return h.hotove.shift() || null;
+}
+
+function filmZArchivu(h) {
+  let film;
+  do film = h.zasoba.shift(); while (film && h.videny(film));
+  return film;
+}
+
+async function vezmiFilm({ jenArchiv = false } = {}) {
+  const h = hra;
+  h.zrusAI?.abort();
+  h.faze = 'generovani';
+  h.film = null;
+  let film = jenArchiv ? null : h.hotove.shift();
+  if (!film && h.generuje && !jenArchiv) {
+    $('casProuzek').style.transform = 'scaleX(0)';
+    opona([['otazka', 'AI připravuje ukázku'], ['mensi', 'Když to nestihne během chvilky, pustí se ukázka z archivu.']]);
+    tlacitka(null);
+    film = await pockejNaAI(h, h.cekatDo);
+    if (hra !== h) return;
+  }
+  film ||= filmZArchivu(h);
+  if (!film && h.generuje) { // v archivu už nic z povolených let není
+    film = await pockejNaAI(h, Infinity);
+    if (hra !== h) return;
+  }
+  if (!film) {
+    h.faze = 'chyba';
+    opona([['otazka', 'Další ukázka není k dispozici.'], ['mensi', h.chybaAI || 'Zkuste nastavit starší rok, nebo zkontrolujte připojení a jestli prohlížeč neblokuje YouTube.']]);
+    tlacitka(h.odehrane.length ? 'Ukončit soutěž' : 'Zpět na začátek');
     return;
   }
-  hra.otazka = null;
-  hra.odhaleno = false;
+  h.film = film;
+  kliceFilmu(film).forEach((k) => h.videne.add(k));
+  h.otazka = null;
+  h.odhaleno = false;
   pustUkazku(true);
-}
-
-function chybaGenerovani(text) {
-  hra.faze = 'chybaGenerovani';
-  opona([['otazka', 'Ukázku se nepodařilo vygenerovat.'], ['mensi', text]]);
-  tlacitka('Zkusit znovu', { znovu: true, popisek: 'Dohrát z archivu' });
+  if (h.generuje && h.kolo < h.pocet) vyrabej(h);
 }
 
 async function pustUkazku(sOdpoctem = false) {
@@ -287,23 +347,25 @@ async function pustUkazku(sOdpoctem = false) {
     odPokusu: Date.now(),
     konec: () => {
       zastavUkazku();
+      hra.zaseknute = 0;
       hra.faze = 'hadani';
       $('casProuzek').style.transform = 'scaleX(1)';
       if (hra.odhaleno) { ukazOdpoved(); return; }
       opona([['velke', 'Který film to byl?']]);
       tlacitka('Ukázat odpověď', { znovu: true });
       pripravOtazku();
-      if (hra.kolo < hra.pocet) chystejDalsi();
     },
     chyba: () => { // video zmizelo nebo ho nelze vložit: vezme se jiný film
       zastavUkazku();
-      hra.vadne += 1;
+      uloz(trvale, VLASTNI, vlastniFilmy().filter((f) => f.id !== film.id));
       if (hra.odhaleno) ukazOdpoved();
-      else if (hra.generuje && hra.vadne % 4 === 0) chybaGenerovani('Nalezená videa nejde ve hře přehrát.');
       else vezmiFilm();
     },
     zaseknuto: () => {
       zastavUkazku();
+      hra.zaseknute += 1;
+      if (!hra.odhaleno && hra.zaseknute < 3) { vezmiFilm({ jenArchiv: true }); return; }
+      hra.zaseknute = 0;
       hra.faze = 'zaseknuto';
       opona([['otazka', 'Ukázka se nespustila sama.'], ['mensi', 'Prohlížeč ji možná zablokoval nebo je pomalé připojení.']]);
       tlacitka('Spustit ukázku', { znovu: false });
@@ -317,7 +379,8 @@ async function pustUkazku(sOdpoctem = false) {
 }
 
 function overenaOtazka(film) {
-  const [otazka, odpoved] = film.otazky[Math.floor(Math.random() * film.otazky.length)];
+  const vhodne = film.otazky.filter((o) => !odpovedJeVNazvu(o[1], film));
+  const [otazka, odpoved] = zamichej(vhodne.length ? vhodne : film.otazky)[0];
   return { otazka, odpoved, ai: false };
 }
 
@@ -341,10 +404,16 @@ function pripravOtazku() {
   });
 }
 
+function puvodUkazky(film) {
+  if (!hra.rezimAI || hra.aiOtazky) return null;
+  if (film.hotova) return ['mensi', 'Ukázku vybrala AI'];
+  return ['mensi', hra.chybaAI && !hra.generuje ? `Ukázka z archivu. ${hra.chybaAI}` : 'Ukázka z archivu'];
+}
+
 function ukazOdpoved() {
   const f = hra.film;
   hra.faze = 'odpoved';
-  opona([['velke', f.nazev], ['mensi', [f.original, f.rok].filter(Boolean).join(', ')], f.hotova && ['mensi', 'Ukázku vybrala AI']], true);
+  opona([['velke', f.nazev], ['mensi', [f.original, f.rok].filter(Boolean).join(', ')], puvodUkazky(f)], true);
   tlacitka('Doplňující otázka', { znovu: true });
 }
 
@@ -362,7 +431,7 @@ const kroky = {
     opona([['mensi', 'Připravuje se otázka…']]);
     tlacitka('Připravuje se…');
     $('dal').disabled = true;
-    const o = await hra.otazka;
+    const o = await Promise.race([hra.otazka, prestavka(CEKANI_NA_OTAZKU, hra.zrus.signal).then(() => film.hotova || overenaOtazka(film))]);
     if (hra !== tatoHra || hra.film !== film) return;
     hra.vybrana = o;
     hra.faze = 'otazka';
@@ -381,11 +450,12 @@ const kroky = {
   },
   zaseknuto: () => pustUkazku(!hra.odhaleno),
   bezYoutube: () => pustUkazku(true),
-  chybaGenerovani: () => vezmiFilm(),
-  chyba: () => zpetNaUvod(),
+  chyba: () => (hra.odehrane.length ? konecHry() : zpetNaUvod()),
 };
 
 function konecHry() {
+  hra.zrus.abort();
+  hra.hotove.forEach(pridejDoArchivu);
   $('seznam').replaceChildren(...hra.odehrane.map((f) => {
     const li = document.createElement('li');
     const rok = document.createElement('span');
@@ -398,25 +468,23 @@ function konecHry() {
   $('novaHra').focus();
 }
 
-function dohrajZArchivu() {
-  hra.generuje = false;
-  hra.aiOtazky = false;
-  const videne = hra.odehrane.map((f) => f.nazev);
-  hra.zasoba = hra.zasoba.filter((f) => !videne.includes(f.nazev));
-  vezmiFilm();
-}
-
 function zpetNaUvod() {
   hra?.zrus.abort();
+  hra?.hotove.forEach(pridejDoArchivu);
   hra = null;
   zastavUkazku();
+  naUvod();
+}
+
+function naUvod() {
+  ukazPocty();
   ukazObrazovku('uvod');
 }
 
 $('dal').addEventListener('click', () => kroky[hra?.faze]?.());
-$('znovu').addEventListener('click', () => (hra?.faze === 'chybaGenerovani' ? dohrajZArchivu() : pustUkazku()));
+$('znovu').addEventListener('click', () => pustUkazku());
 $('ukoncit').addEventListener('click', zpetNaUvod);
-$('novaHra').addEventListener('click', () => ukazObrazovku('uvod'));
+$('novaHra').addEventListener('click', naUvod);
 
 /* ---------- Úvodní nastavení ---------- */
 $('pocet').addEventListener('input', () => { $('pocetVypis').value = $('pocet').value; });
@@ -431,15 +499,31 @@ $('nastaveni').addEventListener('submit', (e) => {
     (ctiAI().model ? $('aiKlic') : $('aiModel')).focus();
     return;
   }
-  const pocet = Math.min(20, Math.max(1, Number($('pocet').value)));
   const odRoku = Number($('odRoku').value);
+  let pocet = Math.min(20, Math.max(1, Number($('pocet').value)));
   uloz(trvale, 'videostop-volba', { rezim, kat, pocet, odRoku });
+  if (rezim === 'archiv') pocet = Math.min(pocet, zArchivu(kat, odRoku).length);
+  if (!pocet) return;
+  zrusDoplneni?.abort();
   zacniHru(rezim, kat, pocet, odRoku);
 });
 
-const ukazRok = () => { $('odRokuVypis').value = $('odRoku').value; };
+const zvoleno = (jmeno) => document.querySelector(`[name=${jmeno}]:checked`).value;
+const sklonuj = (n, jeden, dva, pet) => `${n} ${n === 1 ? jeden : n > 1 && n < 5 ? dva : pet}`;
+let zrusDoplneni = null;
+
+function ukazPocty() {
+  $('odRokuVypis').value = $('odRoku').value;
+  const n = zArchivu(zvoleno('kat'), Number($('odRoku').value)).length;
+  const malo = zvoleno('rezim') === 'archiv' && n < Number($('pocet').value);
+  $('vArchivu').textContent = `V archivu ${sklonuj(n, 'odpovídající film', 'odpovídající filmy', 'odpovídajících filmů')}.${!malo ? '' : n ? ` Hra bude mít jen ${sklonuj(n, 'kolo', 'kola', 'kol')}.` : ' Posuňte rok níž.'}`;
+  $('velikostArchivu').textContent = FILMY.length + vlastniFilmy().length;
+  const moje = vlastniFilmy().length;
+  $('vlastniPocet').textContent = moje ? `Vlastních filmů v tomto prohlížeči: ${moje}.` : 'Zatím tu žádné vlastní filmy nemáte.';
+  $('smazVlastni').hidden = !moje;
+}
 $('odRoku').max = $('odRokuMax').textContent = new Date().getFullYear() - 5;
-$('odRoku').addEventListener('input', ukazRok);
+$('nastaveni').addEventListener('input', ukazPocty);
 
 const volba = nacti(trvale, 'videostop-volba');
 if (volba) {
@@ -450,7 +534,7 @@ if (volba) {
   document.querySelector(`[name=rezim][value=${volba.rezim === 'generuj' ? 'generuj' : 'archiv'}]`).checked = true;
 }
 $('pocetVypis').value = $('pocet').value;
-ukazRok();
+ukazPocty();
 
 /* ---------- Nastavení AI ---------- */
 const ctiAI = () => ({
@@ -462,9 +546,8 @@ const ctiAI = () => ({
 const aiPripravena = () => { const a = ctiAI(); return !!a.klic && !!a.model; };
 
 function ukazRezim() {
-  const generuj = document.querySelector('[name=rezim]:checked').value === 'generuj';
+  const generuj = zvoleno('rezim') === 'generuj';
   $('ai').hidden = !generuj;
-  $('stari').hidden = !generuj;
   if (generuj && !(aiPripravena() && ctiAI().klicYoutube)) $('ai').open = true;
 }
 
@@ -522,4 +605,53 @@ $('aiTest').addEventListener('click', async () => {
     $('aiVysledek').textContent = e instanceof TypeError ? 'Ke službě se nepodařilo připojit.' : e.message;
   }
   $('aiTest').disabled = false;
+});
+
+/* ---------- Doplnění archivu pro příští hry ---------- */
+$('doplnit').addEventListener('click', async () => {
+  if (zrusDoplneni) { zrusDoplneni.abort(); return; }
+  const nastaveni = ctiAI();
+  const stav = $('doplneniStav');
+  if (!aiPripravena() || !nastaveni.klicYoutube) {
+    stav.textContent = 'Nahoře zvolte „Vygenerovat nově“ a vyplňte klíč k AI i k YouTube.';
+    return;
+  }
+  const kat = zvoleno('kat');
+  const odRoku = Number($('odRoku').value);
+  const cil = Number($('doplnitPocet').value);
+  const zname = new Set(zArchivu(kat, 0).flatMap(kliceFilmu));
+  const generator = { odRoku, navrhy: [], vynechat: zArchivu(kat, odRoku).map((f) => f.nazev), pouzity: (f) => kliceFilmu(f).some((k) => zname.has(k)) };
+  const zrus = new AbortController();
+  zrusDoplneni = zrus;
+  $('doplnit').textContent = 'Zastavit doplňování';
+  let hotovo = 0;
+  let nezdary = 0;
+  let duvod = '';
+  while (hotovo < cil && nezdary < 3 && !zrus.signal.aborted) {
+    stav.textContent = `Hledám film ${hotovo + 1} z ${cil}. Stránku nechte otevřenou.`;
+    try {
+      const film = await vyrobKolo(nastaveni, kat, generator, zrus.signal);
+      kliceFilmu(film).forEach((k) => zname.add(k));
+      pridejDoArchivu(film);
+      hotovo += 1;
+      nezdary = 0;
+      ukazPocty();
+    } catch (e) {
+      if (zrus.signal.aborted) break;
+      duvod = e instanceof Chyba ? e.message : 'Nepodařilo se spojit s AI, YouTube nebo Wikipedií.';
+      if (e.fatalni && !e.docasna) break;
+      nezdary += 1;
+      await prestavka(e.docasna ? 20000 : 3000, zrus.signal);
+    }
+  }
+  zrusDoplneni = null;
+  $('doplnit').textContent = 'Doplnit archiv';
+  const pridano = `Přidáno: ${sklonuj(hotovo, 'film', 'filmy', 'filmů')}.`;
+  stav.textContent = hotovo >= cil || zrus.signal.aborted ? pridano : `${pridano} Dál to nešlo: ${duvod}`;
+});
+
+$('smazVlastni').addEventListener('click', () => {
+  if (!confirm('Smazat všechny vlastní filmy z archivu v tomto prohlížeči?')) return;
+  uloz(trvale, VLASTNI, null);
+  ukazPocty();
 });

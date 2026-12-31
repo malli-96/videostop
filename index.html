@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="referrer" content="strict-origin-when-cross-origin">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://www.youtube.com; frame-src https://www.youtube-nocookie.com https://www.youtube.com; connect-src https://api.anthropic.com https://openrouter.ai https://cs.wikipedia.org https://en.wikipedia.org https://www.googleapis.com https://i.ytimg.com; style-src 'self' https://fonts.googleapis.com 'unsafe-inline'; font-src https://fonts.gstatic.com; img-src 'self' data:">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://www.youtube.com; frame-src https://www.youtube-nocookie.com https://www.youtube.com; connect-src https://api.anthropic.com https://openrouter.ai https://cs.wikipedia.org https://en.wikipedia.org https://www.wikidata.org https://www.googleapis.com https://i.ytimg.com; style-src 'self' https://fonts.googleapis.com 'unsafe-inline'; font-src https://fonts.gstatic.com; img-src 'self' data:">
 <title>Videostop – poznáš film podle ukázky?</title>
 <meta name="description" content="Hra na hádání filmů podle krátkých ukázek. Česká i světová kinematografie.">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%23f2b632'/><path d='M12 9l11 7-11 7z' fill='%23161d2b'/></svg>">
@@ -22,8 +22,8 @@
     <fieldset class="volba">
       <legend>Jak hru připravit?</legend>
       <div class="dvojice popsana">
-        <label><input type="radio" name="rezim" value="archiv" checked><span>Vybrat z archivu<small>100 filmů s ověřenými ukázkami a odpověďmi. Hraje se hned.</small></span></label>
-        <label><input type="radio" name="rezim" value="generuj"><span>Vygenerovat nově<small>Film, ukázku i otázku připraví AI. Potřebuje vaše API klíče.</small></span></label>
+        <label><input type="radio" name="rezim" value="archiv" checked><span>Vybrat z archivu<small><span id="velikostArchivu">500</span> filmů s ověřenými ukázkami a odpověďmi. Hraje se hned.</small></span></label>
+        <label><input type="radio" name="rezim" value="generuj"><span>Vygenerovat nově<small>Film, ukázku i otázku připraví AI. Když nestíhá, zaskočí archiv. Potřebuje vaše API klíče.</small></span></label>
       </div>
     </fieldset>
 
@@ -61,10 +61,11 @@
       </div>
     </fieldset>
 
-    <div class="volba" id="stari" hidden>
+    <div class="volba">
       <label for="odRoku">Jen filmy od roku <output id="odRokuVypis" for="odRoku">1980</output></label>
-      <input type="range" id="odRoku" min="1950" max="2020" value="1980">
-      <div class="meze" aria-hidden="true"><span>1950</span><span id="odRokuMax">2020</span></div>
+      <input type="range" id="odRoku" min="1930" max="2020" value="1980">
+      <div class="meze" aria-hidden="true"><span>1930</span><span id="odRokuMax">2020</span></div>
+      <p class="drobne vArchivu" id="vArchivu" role="status"></p>
     </div>
 
     <div class="volba">
@@ -80,6 +81,18 @@
     <label class="prepinac"><input type="checkbox" id="premium"> Mám YouTube Premium (přehrávat pod mým účtem, bez reklam)</label>
     <p class="drobne" id="premiumPopis" hidden>V tomto prohlížeči musíte být <a href="https://www.youtube.com/" target="_blank" rel="noopener">přihlášeni na YouTube</a> a mít povolené cookies třetích stran. Hra vaše přihlášení nevidí. Bez Premium se reklamy přihlášením nevypnou.</p>
   </div>
+
+  <details class="ai doplneni">
+    <summary>Doplnit archiv</summary>
+    <p>AI najde nové filmy podle nastavené kinematografie a roku a uloží je do archivu v tomto prohlížeči pro příští hry. Ukládají se tam i filmy vygenerované během hry.</p>
+    <label>Kolik filmů přidat
+      <select id="doplnitPocet"><option>5</option><option selected>10</option><option>20</option><option>50</option></select>
+    </label>
+    <button type="button" class="vedlejsi" id="doplnit">Doplnit archiv</button>
+    <p id="doplneniStav" role="status"></p>
+    <p class="drobne" id="vlastniPocet"></p>
+    <button type="button" class="textove" id="smazVlastni" hidden>Smazat vlastní filmy</button>
+  </details>
 </main>
 
 <main id="hra" class="obrazovka hra" hidden>
@@ -92,7 +105,7 @@
   <div id="platno" class="platno">
     <div class="vyrez"><div id="prehravac"></div></div>
     <div id="opona" class="opona"></div>
-    <div id="odpocet" class="odpocet" aria-hidden="true" hidden><span id="odpocetCislo"></span></div>
+    <div id="odpocet" class="odpocet" aria-hidden="true" hidden><span>3</span><span>2</span><span>1</span></div>
   </div>
   <div class="cas" aria-hidden="true"><div id="casProuzek"></div></div>
 

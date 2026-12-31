@@ -1,14 +1,13 @@
 // Živé generování kola: AI navrhne film, YouTube najde ukázku, AI ji zkontroluje na snímcích
 // a z článku na Wikipedii vznikne otázka. Co neprojde kontrolou, zahodí se a zkusí se další film.
 
-import { zeptej, nactiClanek, vymysliOtazku, Chyba } from './ai.js';
+import { zeptej, vymysliOtazku, Chyba } from './ai.js';
+import { norma, obsahuje } from './text.js';
 
 const DELKA = 18;
 const MAX_POKUSU = 8;
 const NEVHODNE = /trailer|teaser|upout[aá]vk|recenz|review|reac[tc]|reakce|parod|soundtrack|karaoke|cover|making of|behind the scenes|z nat[aá][cč]en|explained|top \d+|cel[yý] film|full movie|interview|rozhovor|fan ?made|#shorts/i;
 
-const srovnej = (s) => ` ${(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim()} `;
-const obsahuje = (text, cast) => srovnej(cast).trim() !== '' && srovnej(text).includes(srovnej(cast));
 const nahodne = (pole) => pole[Math.floor(Math.random() * pole.length)];
 
 /* ---------- YouTube Data API ---------- */
@@ -139,29 +138,73 @@ async function navrhniFilmy(nastaveni, kat, { odRoku, vynechat }, signal) {
   const obdobiOd = odRoku + Math.floor(Math.random() * Math.max(1, letos - odRoku - 9));
   const obdobiDo = Math.min(letos, obdobiOd + 10);
   const zanr = nahodne(['komedie', 'dobrodružný nebo pohádka', 'drama', 'krimi nebo thriller', 'rodinný', 'sci-fi, fantasy nebo historický']);
-  const { filmy } = await zeptej(nastaveni, `Navrhni 8 ${kat === 'cz' ? 'českých nebo československých' : 'zahraničních (nečeských)'} celovečerních filmů do kvízu, ve kterém hráči poznávají film podle krátké scény.
+  const { filmy } = await zeptej(nastaveni, `Navrhni 8 ${kat === 'cz' ? 'českých nebo československých' : 'zahraničních'} celovečerních filmů do kvízu, ve kterém hráči poznávají film podle krátké scény.
 
 - Filmy musí běžný český divák znát a musí mít slavné scény, které lidé dávají na YouTube.
 - Všechny filmy musí mít premiéru v roce ${odRoku} nebo později. Starší nenavrhuj.
 - Aby byl výběr pokaždé jiný, dej přednost filmům z let ${obdobiOd}–${obdobiDo} a aspoň dvěma s žánrem: ${zanr}. Zbytek zvol pestře.
-- Žádné seriály ani dokumenty.
+- ${kat === 'cz' ? 'Jen filmy české výroby natočené v češtině. Žádné zahraniční filmy, ani ty, které se v Česku jen natáčely nebo mají český dabing.' : 'Žádné české ani československé filmy.'}
+- Žádné seriály, televizní inscenace ani dokumenty.
 - nazev: český název. original: původní název, u českých filmů prázdný řetězec. rok: rok premiéry.
 - wiki: přesný název článku o filmu na ${kat === 'cz' ? 'české' : 'anglické'} Wikipedii.
-- Nenavrhuj tyto filmy: ${vynechat.slice(-150).join(', ') || '(žádné)'}`, SCHEMA_NAVRHU, signal);
-  const mimo = new Set(vynechat.map((n) => srovnej(n)));
-  return (filmy || []).filter((f) => f.nazev && f.rok >= odRoku && f.wiki && !mimo.has(srovnej(f.nazev)))
-    .map((f) => ({ ...f, kat, original: srovnej(f.original) === srovnej(f.nazev) ? '' : f.original || '', wiki: `${kat === 'cz' ? 'cs' : 'en'}:${f.wiki.replace(/^(cs|en):/i, '').replace(/_/g, ' ')}`, otazky: [] }));
+- Nenavrhuj tyto filmy: ${vynechat.slice(-400).join(', ') || '(žádné)'}`, SCHEMA_NAVRHU, signal);
+  const mimo = new Set(vynechat.map(norma));
+  return (filmy || []).filter((f) => f.nazev && f.rok >= odRoku && f.wiki && !mimo.has(norma(f.nazev)) && !mimo.has(norma(f.original)))
+    .map((f) => ({ ...f, kat, original: norma(f.original) === norma(f.nazev) ? '' : f.original || '', wiki: `${kat === 'cz' ? 'cs' : 'en'}:${f.wiki.replace(/^(cs|en):/i, '').replace(/_/g, ' ')}`, otazky: [] }));
 }
 
-// Film musí existovat: úvod článku obsahuje jeho název, rok i slovo film.
-async function overFilm(film, signal) {
-  const uvod = (await nactiClanek(film.wiki, signal)).slice(0, 1500);
-  if (!/film/i.test(uvod) || !uvod.includes(String(film.rok)) || !(obsahuje(uvod, film.nazev) || obsahuje(uvod, film.original))) {
-    throw new Chyba(`Film ${film.nazev} se nepodařilo ověřit na Wikipedii.`);
+/* ---------- Ověření filmu ve Wikidatech ---------- */
+const CESKO = ['Q213', 'Q33946', 'Q152750']; // Česko, Československo, protektorát
+const CESTINA = 'Q9056';
+const NENI_FILM = ['Q5398426', 'Q1259759', 'Q21191270', 'Q3464665', 'Q15416', 'Q7889', 'Q7725634', 'Q8261', 'Q25379', 'Q4167410'];
+
+async function wiki(adresa, parametry, signal) {
+  const r = await fetch(`https://${adresa}/w/api.php?${new URLSearchParams({ format: 'json', origin: '*', ...parametry })}`, { signal });
+  if (!r.ok) throw new Chyba('Wikipedie neodpovídá.');
+  return r.json();
+}
+
+/** Odpovídá položka Wikidat filmu daného roku a země? Vrátí skutečný rok premiéry, nebo null. */
+export function posudPolozku(polozka, film) {
+  const hodnoty = (v) => (polozka.claims?.[v] || []).filter((c) => c.rank !== 'deprecated').map((c) => c.mainsnak.datavalue?.value).filter(Boolean);
+  const id = (v) => hodnoty(v).map((h) => h.id);
+  const roky = hodnoty('P577').map((h) => Number(h.time.slice(1, 5))).filter(Boolean);
+  if (!roky.length || id('P31').some((t) => NENI_FILM.includes(t))) return null;
+  const premiera = Math.min(...roky);
+  if (Math.abs(premiera - film.rok) > 1 && !roky.includes(film.rok)) return null;
+
+  const zeme = id('P495');
+  const jazyky = id('P364');
+  const ceskaVyroba = zeme.some((z) => CESKO.includes(z));
+  const cesky = jazyky.length ? jazyky.includes(CESTINA) : ceskaVyroba;
+  if (film.kat === 'cz' ? !(ceskaVyroba && cesky && !zeme.includes('Q30')) : !zeme.length || (ceskaVyroba && cesky)) return null;
+  return premiera;
+}
+
+// Film musí ve Wikidatech existovat a sedět rokem i zemí. Model občas splete přesný název článku, proto se zkusí i obvyklé tvary.
+async function overFilm(film, odRoku, signal) {
+  const jazyk = film.wiki.slice(0, 2);
+  const zaklad = film.kat === 'cz' ? film.nazev : film.original || film.nazev;
+  const nazvy = [film.wiki.slice(3), `${zaklad} (film, ${film.rok})`, `${zaklad} (${film.rok} film)`, `${zaklad} (film)`, zaklad];
+  const { query } = await wiki(`${jazyk}.wikipedia.org`, { action: 'query', prop: 'pageprops', ppprop: 'wikibase_item', redirects: '1', titles: [...new Set(nazvy)].join('|') }, signal);
+  const prevod = new Map([...(query.normalized || []), ...(query.redirects || [])].map((p) => [p.from, p.to]));
+  const stranky = new Map(Object.values(query.pages).filter((p) => p.pageprops).map((p) => [p.title, p.pageprops.wikibase_item]));
+  const clanky = [];
+  for (let n of nazvy) {
+    for (let i = 0; i < 3 && prevod.has(n); i++) n = prevod.get(n);
+    if (stranky.has(n) && !clanky.includes(n)) clanky.push(n);
   }
+  if (clanky.length) {
+    const { entities } = await wiki('www.wikidata.org', { action: 'wbgetentities', props: 'claims', ids: clanky.map((c) => stranky.get(c)).join('|') }, signal);
+    for (const clanek of clanky) {
+      const rok = posudPolozku(entities[stranky.get(clanek)] || {}, film);
+      if (rok && rok >= odRoku) return { rok, wiki: `${jazyk}:${clanek}` };
+    }
+  }
+  throw new Chyba(`Film ${film.nazev} (${film.rok}) neprošel kontrolou roku a země.`);
 }
 
-/** Vyrobí jedno kolo. `stav` ({ odRoku, navrhy, vynechat }) drží nejstarší povolený rok, návrhy a použité filmy po celou hru. */
+/** Vyrobí jedno kolo. `stav` ({ odRoku, navrhy, vynechat, pouzity }) drží nejstarší povolený rok, návrhy a názvy, které se nemají opakovat. */
 export async function vyrobKolo(nastaveni, kat, stav, zrus) {
   const signal = () => AbortSignal.any([zrus, AbortSignal.timeout(60000)]);
   let posledni;
@@ -175,10 +218,13 @@ export async function vyrobKolo(nastaveni, kat, stav, zrus) {
         throw new Chyba('Model nenavrhl žádný nový film. Zkuste nastavit starší rok.');
       }
       stav.vynechat.push(film.nazev);
-      await overFilm(film, signal());
-      const ukazka = await vyberUkazku(nastaveni, film, signal());
-      const hotova = await vymysliOtazku(nastaveni, film, signal())
-        .catch((e) => { if (e.fatalni || zrus.aborted) throw e; return vymysliOtazku(nastaveni, film, signal()); });
+      Object.assign(film, await overFilm(film, stav.odRoku, signal()));
+      if (stav.pouzity?.(film)) throw new Chyba('Model navrhoval jen filmy, které už se hrály nebo jsou v archivu.');
+      const [ukazka, hotova] = await Promise.all([
+        vyberUkazku(nastaveni, film, signal()),
+        vymysliOtazku(nastaveni, film, signal())
+          .catch((e) => { if (e.fatalni || zrus.aborted) throw e; return vymysliOtazku(nastaveni, film, signal()); }),
+      ]);
       return { ...film, ...ukazka, id: `gen-${ukazka.video}`, hotova };
     } catch (e) {
       if (zrus.aborted || e.fatalni) throw e;
