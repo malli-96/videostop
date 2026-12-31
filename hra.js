@@ -140,6 +140,7 @@ setInterval(() => {
       $('odpocet').hidden = true;
       $('opona').classList.add('pryc');
       zprava('');
+      tlacitka('Ukončit ukázku');
     } else if (Date.now() - ukazka.odPokusu > 15000) {
       ukazka.zaseknuto();
     }
@@ -390,6 +391,7 @@ async function pustUkazku(sOdpoctem = false) {
     konec: () => {
       zastavUkazku();
       hra.zaseknute = 0;
+      hra.konecUkazky = Date.now();
       hra.faze = 'hadani';
       $('casProuzek').style.transform = 'scaleX(1)';
       if (hra.odhaleno) { ukazOdpoved(); return; }
@@ -462,6 +464,7 @@ function ukazOdpoved() {
 }
 
 const kroky = {
+  ukazka() { if (ukazka?.bezi) ukazka.konec(); },
   hadani() {
     hra.odhaleno = true;
     hra.odehrane.push(hra.film);
@@ -527,7 +530,11 @@ function naUvod() {
   ukazObrazovku('uvod');
 }
 
-$('dal').addEventListener('click', () => kroky[hra?.faze]?.());
+$('dal').addEventListener('click', () => {
+  // Dvojklik nebo klik přesně na konci ukázky nesmí rovnou prozradit film.
+  if (Date.now() - hra?.konecUkazky < 600) return;
+  kroky[hra?.faze]?.();
+});
 $('znovu').addEventListener('click', () => pustUkazku());
 $('ukoncit').addEventListener('click', zpetNaUvod);
 $('novaHra').addEventListener('click', naUvod);

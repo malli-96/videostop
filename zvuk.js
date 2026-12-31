@@ -4,7 +4,7 @@ let zvuk; // AudioContext, vznikne až kliknutím (dřív prohlížeč zvuk nepo
 let smycka; // Promise s nahranou smyčkou hudby
 let hudba = null; // { zdroj, hlasitost }
 
-const HLASITOST_HUDBY = 0.36;
+const HLASITOST_HUDBY = 0.25;
 
 /** Volá se při kliknutí hráče, jinak by prohlížeč zvuk nepustil. */
 export function odemkniZvuk() {
@@ -62,19 +62,19 @@ export function nahrajOdpocet(kontext, vystup, od, sekund) {
   }
   pust([filtr('bandpass', 1700, 0.8), pas]);
 
-  // Tiknutí s každou číslicí: měkké ťuknutí, jehož výška rychle klesne
+  // Tiknutí s každou číslicí
   for (let i = 0; i < sekund; i++) {
-    const t = od + i;
-    const ton = kontext.createOscillator();
-    const obal = kontext.createGain();
-    ton.frequency.setValueAtTime(760, t);
-    ton.frequency.exponentialRampToValueAtTime(480, t + 0.04);
-    obal.gain.setValueAtTime(0, t);
-    obal.gain.linearRampToValueAtTime(0.29, t + 0.005);
-    obal.gain.setTargetAtTime(0, t + 0.005, 0.035);
-    ton.connect(obal).connect(vystup);
-    ton.start(t);
-    ton.stop(t + 0.35);
+    for (const [frekvence, sila, dozvuk] of [[1000, 0.5, 0.07], [2600, 0.22, 0.025]]) {
+      const ton = kontext.createOscillator();
+      const obal = kontext.createGain();
+      ton.frequency.value = frekvence;
+      obal.gain.setValueAtTime(0.0001, od + i);
+      obal.gain.exponentialRampToValueAtTime(sila, od + i + 0.002);
+      obal.gain.exponentialRampToValueAtTime(0.0001, od + i + 0.002 + dozvuk);
+      ton.connect(obal).connect(vystup);
+      ton.start(od + i);
+      ton.stop(od + i + 0.15);
+    }
   }
 }
 
@@ -90,7 +90,7 @@ export function zvukOdpoctu(sekund = 3) {
 }
 
 /* ---------- Podkresová hudba: klidné akordy a lehká melodie ---------- */
-const DOBA = 3; // sekund na akord
+const DOBA = 2.5; // sekund na akord
 const AKORDY = [ // basa, akord a tóny melodie (MIDI)
   [36, [55, 59, 64], [76, 79]],
   [33, [55, 60, 64], [72, 76]],
