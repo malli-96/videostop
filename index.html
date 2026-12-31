@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="referrer" content="strict-origin-when-cross-origin">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://www.youtube.com; frame-src https://www.youtube-nocookie.com https://www.youtube.com; connect-src https://api.anthropic.com https://openrouter.ai https://cs.wikipedia.org https://en.wikipedia.org https://www.wikidata.org https://www.googleapis.com https://i.ytimg.com; style-src 'self' https://fonts.googleapis.com 'unsafe-inline'; font-src https://fonts.gstatic.com; img-src 'self' data:">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://www.youtube.com; frame-src https://www.youtube-nocookie.com https://www.youtube.com https://*.wikipedia.org; connect-src https://api.anthropic.com https://openrouter.ai https://cs.wikipedia.org https://en.wikipedia.org https://www.wikidata.org https://www.googleapis.com https://i.ytimg.com; style-src 'self' https://fonts.googleapis.com 'unsafe-inline'; font-src https://fonts.gstatic.com; img-src 'self' data:">
 <title>Videostop – poznáš film podle ukázky?</title>
 <meta name="description" content="Hra na hádání filmů podle krátkých ukázek. Česká i světová kinematografie.">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%23f2b632'/><path d='M12 9l11 7-11 7z' fill='%23161d2b'/></svg>">
@@ -99,6 +99,7 @@
   <header>
     <span id="kolo"></span>
     <ol id="postup" aria-hidden="true"></ol>
+    <button type="button" class="textove" id="hudba" aria-pressed="true">Hudba</button>
     <button type="button" class="textove" id="ukoncit">Ukončit hru</button>
   </header>
 
@@ -124,6 +125,11 @@
   <ol id="seznam"></ol>
   <button type="button" class="hlavni" id="novaHra">Hrát znovu s jinými filmy</button>
 </main>
+
+<dialog id="clanek" class="clanek" aria-label="Článek na Wikipedii">
+  <button type="button" class="hlavni" id="clanekZpet" autofocus>Zpět do hry</button>
+  <div id="clanekObsah"></div>
+</dialog>
 
 <noscript>Hra potřebuje zapnutý JavaScript.</noscript>
 <script type="module" src="hra.js"></script>

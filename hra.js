@@ -2,6 +2,7 @@ import { FILMY } from './filmy.js';
 import { MODELY, Chyba, vymysliOtazku, vyzkousej } from './ai.js';
 import { vyrobKolo, vyzkousejYoutube } from './generuj.js';
 import { odpovedJeVNazvu, kliceFilmu } from './text.js';
+import { odemkniZvuk, zvukOdpoctu, pustHudbu, ztlumHudbu } from './zvuk.js';
 
 const CEKANI_NA_AI = 12000; // pak nastoupí archiv; s načtením videa to dá zhruba 15 s
 const CEKANI_NA_VIDEO = 12000;
@@ -150,9 +151,12 @@ setInterval(() => {
   }
 }, 100);
 
+let utniOdpocet = () => {};
+
 async function odpocitej(tato) {
   tato.krok = 'odpocet';
   $('odpocet').hidden = false;
+  utniOdpocet = zvukOdpoctu();
   // Číslice i ručičku řídí jedna časová osa v CSS: přesně tři oběhy, pak ručička stojí.
   const animace = $('odpocet').getAnimations({ subtree: true }).map((a) => a.finished);
   await Promise.race([
@@ -169,6 +173,7 @@ async function odpocitej(tato) {
 
 function zastavUkazku() {
   ukazka = null;
+  utniOdpocet();
   $('odpocet').hidden = true;
   prehravac?.pauseVideo?.();
   $('opona').classList.remove('pryc');
@@ -194,6 +199,7 @@ function opona(casti, reseni = false) {
     if (odkaz) {
       const a = document.createElement('a');
       Object.assign(a, { href: odkaz, target: '_blank', rel: 'noopener', textContent: text });
+      a.addEventListener('click', otevriClanek);
       p.append(a);
     } else p.textContent = text;
     return p;
@@ -208,6 +214,40 @@ function tlacitka(hlavni, { znovu = false, popisek = 'Přehrát znovu' } = {}) {
   $('znovu').hidden = !znovu;
   if (hlavni) $('dal').focus({ preventScroll: true });
 }
+
+/* ---------- Podkresová hudba ---------- */
+let hudbaZapnuta = nacti(trvale, 'videostop-hudba') !== false;
+const hrajHudbu = () => { if (hudbaZapnuta) pustHudbu(); };
+const ukazHudbu = () => { $('hudba').setAttribute('aria-pressed', hudbaZapnuta); };
+ukazHudbu();
+
+$('hudba').addEventListener('click', () => {
+  hudbaZapnuta = !hudbaZapnuta;
+  uloz(trvale, 'videostop-hudba', hudbaZapnuta ? null : false);
+  ukazHudbu();
+  if (!hudbaZapnuta) ztlumHudbu();
+  else if (['hadani', 'odpoved', 'cekani', 'otazka', 'reseni'].includes(hra?.faze)) hrajHudbu();
+});
+document.addEventListener('click', odemkniZvuk, true);
+
+/* ---------- Článek z Wikipedie přímo ve hře ---------- */
+function otevriClanek(e) {
+  if (e.ctrlKey || e.metaKey || e.shiftKey) return; // hráč chce novou kartu
+  e.preventDefault();
+  const ramec = document.createElement('iframe');
+  ramec.title = 'Článek na Wikipedii';
+  ramec.setAttribute('sandbox', 'allow-scripts allow-same-origin allow-popups');
+  ramec.src = e.currentTarget.href;
+  $('clanekObsah').replaceChildren(ramec);
+  history.pushState({ clanek: true }, ''); // aby fungovalo i tlačítko Zpět v prohlížeči
+  $('clanek').showModal();
+}
+$('clanekZpet').addEventListener('click', () => $('clanek').close());
+$('clanek').addEventListener('close', () => {
+  $('clanekObsah').replaceChildren();
+  if (history.state?.clanek) history.back();
+});
+addEventListener('popstate', () => { if (!history.state?.clanek && $('clanek').open) $('clanek').close(); });
 
 const odkazWiki = (film) => `https://${film.wiki.slice(0, 2)}.wikipedia.org/wiki/${encodeURIComponent(film.wiki.slice(3).replace(/ /g, '_'))}`;
 
@@ -291,6 +331,7 @@ function filmZArchivu(h) {
 
 async function vezmiFilm({ jenArchiv = false } = {}) {
   const h = hra;
+  ztlumHudbu();
   h.zrusAI?.abort();
   h.faze = 'generovani';
   h.film = null;
@@ -325,6 +366,7 @@ async function pustUkazku(sOdpoctem = false) {
   const tatoHra = hra;
   const film = hra.film;
   hra.faze = 'ukazka';
+  ztlumHudbu();
   $('casProuzek').style.transform = 'scaleX(0)';
   opona([['mensi', 'Ukázka se načítá…']]);
   tlacitka(null);
@@ -351,6 +393,7 @@ async function pustUkazku(sOdpoctem = false) {
       hra.faze = 'hadani';
       $('casProuzek').style.transform = 'scaleX(1)';
       if (hra.odhaleno) { ukazOdpoved(); return; }
+      hrajHudbu();
       opona([['velke', 'Který film to byl?']]);
       tlacitka('Ukázat odpověď', { znovu: true });
       pripravOtazku();
@@ -413,6 +456,7 @@ function puvodUkazky(film) {
 function ukazOdpoved() {
   const f = hra.film;
   hra.faze = 'odpoved';
+  hrajHudbu();
   opona([['velke', f.nazev], ['mensi', [f.original, f.rok].filter(Boolean).join(', ')], puvodUkazky(f)], true);
   tlacitka('Doplňující otázka', { znovu: true });
 }
@@ -454,6 +498,7 @@ const kroky = {
 };
 
 function konecHry() {
+  ztlumHudbu();
   hra.zrus.abort();
   hra.hotove.forEach(pridejDoArchivu);
   $('seznam').replaceChildren(...hra.odehrane.map((f) => {
@@ -469,6 +514,7 @@ function konecHry() {
 }
 
 function zpetNaUvod() {
+  ztlumHudbu();
   hra?.zrus.abort();
   hra?.hotove.forEach(pridejDoArchivu);
   hra = null;

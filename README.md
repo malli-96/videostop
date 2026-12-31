@@ -12,6 +12,7 @@ Hráč zvolí českou nebo světovou kinematografii a 1–20 otázek. Každé ko
 | `hra.js` | Průběh hry a přehrávač |
 | `generuj.js` | Živé generování: návrh filmu, hledání ukázky na YouTube a její kontrola |
 | `ai.js` | Spojení s AI (Anthropic nebo OpenRouter) a otázky z Wikipedie |
+| `zvuk.js` | Zvuk odpočtu a podkresová hudba, obojí se počítá v prohlížeči bez nahrávek |
 | `text.js` | Porovnávání názvů a odpovědí, rozpoznání stejného filmu |
 | `index.html`, `styl.css` | Stránka a vzhled |
 
